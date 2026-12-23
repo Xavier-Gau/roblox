@@ -123,7 +123,7 @@ local function makePrompt(parent: Instance, actionText: string, objectText: stri
 	return prompt
 end
 
-local function makeStationSign(parent: Instance, cf: CFrame, width: number, title: string, subtitle: string, accent: Color3)
+local function makeStationSign(parent: Instance, cf: CFrame, width: number, title: string, subtitle: string, accent: Color3, floatingText: string?)
 	local signPart = makePart({
 		Name = "StationSignBoard",
 		Size = Vector3.new(width, 2.5, 0.35),
@@ -148,6 +148,35 @@ local function makeStationSign(parent: Instance, cf: CFrame, width: number, titl
 	sg.Parent = signPart
 	makeLabel(sg, title, UDim2.new(0.94, 0, 0.56, 0), UDim2.new(0.03, 0, 0.06, 0), Color3.fromRGB(255, 255, 255), true)
 	makeLabel(sg, subtitle, UDim2.new(0.94, 0, 0.30, 0), UDim2.new(0.03, 0, 0.63, 0), accent, false)
+
+	if floatingText then
+		local bb = Instance.new("BillboardGui")
+		bb.Name = "FloatingStationSign"
+		bb.Size = UDim2.new(0, 260, 0, 48)
+		bb.StudsOffset = Vector3.new(0, 2.8, 0)
+		bb.AlwaysOnTop = false
+		bb.MaxDistance = 95
+		bb.Adornee = signPart
+		bb.Parent = signPart
+
+		local bg = Instance.new("Frame")
+		bg.Size = UDim2.fromScale(1, 1)
+		bg.BackgroundColor3 = Color3.fromRGB(16, 20, 28)
+		bg.BackgroundTransparency = 0.16
+		bg.BorderSizePixel = 0
+		bg.Parent = bb
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 8)
+		corner.Parent = bg
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = accent
+		stroke.Thickness = 2
+		stroke.Parent = bg
+
+		makeLabel(bg, floatingText, UDim2.new(0.94, 0, 0.80, 0), UDim2.new(0.03, 0, 0.10, 0), Color3.fromRGB(255, 255, 255), true)
+	end
 end
 
 local function makeAnchor(name: string, cf: CFrame, parent: Instance): Part
@@ -990,8 +1019,16 @@ local function buildCampusStation(gym: Model, gymCF: CFrame): BuiltStation
 	makeAnchor("CameraAnchor", CFrame.lookAt(camPos, camTarget), model)
 
 	local padTrigger = makeAnchor("PromptAnchor", stationCF * CFrame.new(0, 1.5, -5.0), model)
-	local prompt = makePrompt(padTrigger, "Train Reach", "Campus Board (45s)", 16)
-	makeStationSign(model, stationCF * CFrame.new(0, 18.2, -0.8), 13.5, "CAMPUS BOARD", "REACH • TAP 3D RUNGS", accent)
+	local prompt = makePrompt(padTrigger, "Train +Reach & +Grip", "Campus Board (osu! • 45s)", 16)
+	makeStationSign(
+		model,
+		stationCF * CFrame.new(0, 18.2, -0.8),
+		15.5,
+		"CAMPUS BOARD",
+		"+REACH & +GRIP  •  OSU! AIM",
+		accent,
+		"Campus Board — +Reach & +Grip"
+	)
 	addChalkBucket(model, gymCF * CFrame.new(-40, FLOOR_Y, -24.5), accent)
 
 	return {
@@ -1088,8 +1125,16 @@ local function buildDynoStation(gym: Model, gymCF: CFrame): BuiltStation
 	makeAnchor("CameraAnchor", CFrame.lookAt(camPos, camTarget), model)
 
 	local padTrigger = makeAnchor("PromptAnchor", stationCF * CFrame.new(0, 1.5, -5.5), model)
-	local prompt = makePrompt(padTrigger, "Train Jump", "Dyno Pads (45s)", 16)
-	makeStationSign(model, stationCF * CFrame.new(0, 19.6, -1.6), 14.5, "DYNO PADS", "JUMP • CHARGE & LAUNCH", accent)
+	local prompt = makePrompt(padTrigger, "Train +Jump & +Reach", "Dyno Pads (Charge • 45s)", 16)
+	makeStationSign(
+		model,
+		stationCF * CFrame.new(0, 19.6, -1.6),
+		16.5,
+		"DYNO PADS",
+		"+JUMP & +REACH  •  CHARGE & LAUNCH",
+		accent,
+		"Dyno Pads — +Jump & +Reach"
+	)
 	addChalkBucket(model, gymCF * CFrame.new(-38, FLOOR_Y, 27.5), accent)
 
 	return {
@@ -1185,8 +1230,16 @@ local function buildHangboardStation(gym: Model, gymCF: CFrame): BuiltStation
 	makeAnchor("CameraAnchor", CFrame.lookAt(camPos, camTarget), model)
 
 	local padTrigger = makeAnchor("PromptAnchor", stationCF * CFrame.new(0, 1.5, -4.2), model)
-	local prompt = makePrompt(padTrigger, "Train Grip", "Hangboard (45s)", 15)
-	makeStationSign(model, stationCF * CFrame.new(0, 15.8, -0.6), 12.5, "HANGBOARD", "GRIP • HOLD & SHAKE OUT", accent)
+	local prompt = makePrompt(padTrigger, "Train +Grip & +Technique", "Hangboard (Tension • 45s)", 15)
+	makeStationSign(
+		model,
+		stationCF * CFrame.new(0, 15.8, -0.6),
+		15.5,
+		"HANGBOARD",
+		"+GRIP & +TECHNIQUE  •  TENSION ZONE",
+		accent,
+		"Hangboard — +Grip & +Technique"
+	)
 	addChalkBucket(model, gymCF * CFrame.new(-21.5, FLOOR_Y, 31.5), accent)
 
 	return {
@@ -1268,8 +1321,16 @@ local function buildSlabStation(gym: Model, gymCF: CFrame): BuiltStation
 	makeAnchor("CameraAnchor", CFrame.lookAt(camPos, camTarget), model)
 
 	local padTrigger = makeAnchor("PromptAnchor", stationCF * CFrame.new(0, 1.5, -5.0), model)
-	local prompt = makePrompt(padTrigger, "Train Technique", "Slab Route (45s)", 16)
-	makeStationSign(model, stationCF * CFrame.new(0, 18.8, 0.2), 14.0, "SLAB ROUTE", "TECHNIQUE • BEAT TIMING", accent)
+	local prompt = makePrompt(padTrigger, "Train +Technique & +Endurance", "Slab Route (Rhythm • 45s)", 16)
+	makeStationSign(
+		model,
+		stationCF * CFrame.new(0, 18.8, 0.2),
+		17.0,
+		"SLAB ROUTE",
+		"+TECHNIQUE & +ENDURANCE  •  4-LANE RHYTHM",
+		accent,
+		"Slab Route — +Technique & +Endurance"
+	)
 	addChalkBucket(model, gymCF * CFrame.new(29.0, FLOOR_Y, 31.5), accent)
 
 	return {
@@ -1355,8 +1416,16 @@ local function buildTraverseStation(gym: Model, gymCF: CFrame): BuiltStation
 	makeAnchor("CameraAnchor", CFrame.lookAt(camPos, camTarget), model)
 
 	local padTrigger = makeAnchor("PromptAnchor", stationCF * CFrame.new(0, 1.5, -5.5), model)
-	local prompt = makePrompt(padTrigger, "Train Endurance", "Traverse Wall (45s)", 18)
-	makeStationSign(model, stationCF * CFrame.new(0, 17.6, -0.8), 16.5, "TRAVERSE WALL", "ENDURANCE • SPRINT & RECOVER", accent)
+	local prompt = makePrompt(padTrigger, "Train +Endurance & +Jump", "Traverse Wall (Combo • 45s)", 18)
+	makeStationSign(
+		model,
+		stationCF * CFrame.new(0, 17.6, -0.8),
+		17.5,
+		"TRAVERSE WALL",
+		"+ENDURANCE & +JUMP  •  COMBO & PACING",
+		accent,
+		"Traverse Wall — +Endurance & +Jump"
+	)
 	addChalkBucket(model, gymCF * CFrame.new(40.0, FLOOR_Y, -13.5), accent)
 
 	return {

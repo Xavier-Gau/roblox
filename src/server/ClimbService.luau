@@ -20,11 +20,14 @@ export type ClimbSession = {
 	lastRestLedgeHoldId: string?,
 	lastMoveClock: number,
 	lastTickClock: number,
+	lastMistakeClock: number?,
 	summitAwarded: boolean,
 }
 
 local DISTANCE_EPSILON = 0.03
 local MIN_MOVE_INTERVAL = 0.16
+local MISTAKE_STAMINA_COST = 2.0
+local MISTAKE_COOLDOWN = 0.15
 local MAX_START_DISTANCE = 48
 local TICK_INTERVAL = 0.25
 
@@ -397,6 +400,34 @@ function ClimbService.handleGrabHold(player: Player, targetHoldId: any, clientTi
 	})
 end
 
+function ClimbService.handleMistake(player: Player)
+	local session = sessions[player]
+	if not session then
+		return
+	end
+	local now = os.clock()
+	if session.lastMistakeClock and (now - session.lastMistakeClock) < MISTAKE_COOLDOWN then
+		return
+	end
+	session.lastMistakeClock = now
+
+	if not updateSessionStamina(player, session, now) then
+		return
+	end
+
+	session.onRestLedge = false
+	session.stamina = math.max(0, session.stamina - MISTAKE_STAMINA_COST)
+	if session.stamina <= 0 then
+		triggerSafeSlip(player, "Lost footing on a bad move!")
+		return
+	end
+
+	sendClimbState(player, {
+		mistake = true,
+		costPaid = MISTAKE_STAMINA_COST,
+	})
+end
+
 function ClimbService.dropOff(player: Player)
 	local session = sessions[player]
 	if not session then
@@ -422,6 +453,8 @@ function ClimbService.init(dataService: any, statService: any, economyService: a
 			ClimbService.startClimb(player, payload.mountainId)
 		elseif action == "GrabHold" and type(payload) == "table" then
 			ClimbService.handleGrabHold(player, payload.holdId, payload.timingError)
+		elseif action == "Mistake" then
+			ClimbService.handleMistake(player)
 		elseif action == "DropOff" then
 			ClimbService.dropOff(player)
 		end
