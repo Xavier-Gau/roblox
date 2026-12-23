@@ -1,0 +1,76 @@
+{
+  "name": "CRUX",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Client": {
+          "$path": "src/client"
+        }
+      }
+    },
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "FilteringEnabled": true
+      },
+      "Baseplate": {
+        "$className": "Part",
+        "$properties": {
+          "Anchored": true,
+          "Locked": true,
+          "Size": [1600, 8, 1600],
+          "Position": [0, -4, 0],
+          "Color": {
+            "Color3uint8": [86, 125, 70]
+          },
+          "Material": "Grass",
+          "TopSurface": "Smooth",
+          "BottomSurface": "Smooth"
+        }
+      },
+      "BasecampSpawn": {
+        "$className": "SpawnLocation",
+        "$properties": {
+          "Anchored": true,
+          "Neutral": true,
+          "Size": [14, 1, 14],
+          "Position": [0, 0.5, 32],
+          "Color": {
+            "Color3uint8": [210, 200, 180]
+          },
+          "Material": "Slate",
+          "TopSurface": "Smooth",
+          "BottomSurface": "Smooth"
+        }
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Brightness": 2.4,
+        "ClockTime": 14.0,
+        "GlobalShadows": true,
+        "Ambient": [0.518, 0.557, 0.620],
+        "OutdoorAmbient": [0.580, 0.635, 0.706],
+        "FogColor": [0.737, 0.831, 0.925],
+        "FogStart": 450,
+        "FogEnd": 1900
+      }
+    }
+  }
+}
