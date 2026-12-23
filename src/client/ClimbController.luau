@@ -203,10 +203,21 @@ local function updateTargetAndHoldColors()
 	end
 
 	local curPos = currentHold.Position
-	local curX = (currentHold:GetAttribute("LocalX") :: number?) or 0
-	local curY = (currentHold:GetAttribute("LocalY") :: number?) or 0
 	local curOrder = (currentHold:GetAttribute("HoldOrder") :: number?) or 0
 	local desiredDir = getInputWallDirection()
+	local cam = Workspace.CurrentCamera
+	local camRight = if cam then Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z) else Vector3.xAxis
+	if camRight.Magnitude > 0.01 then
+		camRight = camRight.Unit
+	else
+		camRight = Vector3.xAxis
+	end
+	local desiredWorld = camRight * desiredDir.X + Vector3.yAxis * desiredDir.Y
+	if desiredWorld.Magnitude > 0.01 then
+		desiredWorld = desiredWorld.Unit
+	else
+		desiredWorld = Vector3.yAxis
+	end
 
 	local bestReachable: any = nil
 	local bestReachScore = -1e9
@@ -216,7 +227,8 @@ local function updateTargetAndHoldColors()
 	for holdId, part in pairs(holdMap) do
 		local baseColor = part:GetAttribute("BaseColor")
 		local isDyno = part:GetAttribute("IsDyno") == true
-		local dist = (part.Position - curPos).Magnitude
+		local delta3D = part.Position - curPos
+		local dist = delta3D.Magnitude
 		local maxDist = if isDyno then playerCaps.jump else playerCaps.reach
 		local isReachable = (dist <= maxDist + DISTANCE_EPSILON)
 
@@ -236,13 +248,10 @@ local function updateTargetAndHoldColors()
 			part.Color = GREY_OUT_COLOR
 		end
 
-		local lx = (part:GetAttribute("LocalX") :: number?) or 0
-		local ly = (part:GetAttribute("LocalY") :: number?) or 0
 		local order = (part:GetAttribute("HoldOrder") :: number?) or 0
-		local delta2D = Vector2.new(lx - curX, ly - curY)
-		if delta2D.Magnitude > 0.05 then
-			local dir2D = delta2D.Unit
-			local align = dir2D:Dot(desiredDir)
+		if dist > 0.05 then
+			local dir3D = delta3D.Unit
+			local align = dir3D:Dot(desiredWorld)
 			local progressBonus = if order > curOrder then 0.25 else -0.35
 			local nearBonus = -dist * 0.08
 			local score = align * 2.0 + progressBonus + nearBonus

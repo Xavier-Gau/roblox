@@ -12,7 +12,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rojo and Luau
+      - name: Install Rojo, Luau, and Lune
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.local/bin" /tmp/tools
@@ -25,17 +25,23 @@ jobs:
           install -m 755 /tmp/tools/luau/luau "$HOME/.local/bin/luau"
           install -m 755 /tmp/tools/luau/luau-analyze "$HOME/.local/bin/luau-analyze"
 
+          curl -fsSL "https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-linux-x86_64.zip" -o /tmp/tools/lune.zip
+          unzip -qo /tmp/tools/lune.zip -d /tmp/tools/lune
+          install -m 755 /tmp/tools/lune/lune "$HOME/.local/bin/lune"
+
           rm -rf /tmp/tools
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Run unit tests
         run: luau tests/runTests.luau
 
-      - name: Build CRUX.rbxl
+      - name: Bake 3D world and build CRUX.rbxl
         run: |
+          lune run scripts/bakeWorld.luau
           rojo build -o CRUX.rbxl
+          lune run scripts/finalizePlace.luau
           test -s CRUX.rbxl
-          ls -lh CRUX.rbxl
+          ls -lh assets/CruxWorld.rbxm CRUX.rbxl
 
       - name: Upload CRUX.rbxl artifact
         uses: actions/upload-artifact@v4
