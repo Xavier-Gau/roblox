@@ -101,11 +101,42 @@ end
 -- Maps normalized minigame score [0..1] to performance multiplier [0.6..1.5]:
 -- Primary XP   = round(45 * performance)       => 27 to 68 XP per 45s round (100%)
 -- Secondary XP = round(45 * 0.5 * performance) => 14 to 34 XP per 45s round (50% bonus)
-function GymTiers.calculateRoundXP(normalizedScore: number): (number, number, number)
+function GymTiers.difficulty(level: number): number
+	return math.clamp((level - 1) / 39, 0, 1)
+end
+
+function GymTiers.tier(difficulty: number): string
+	return if difficulty < 1/3 then "Easy" elseif difficulty < 2/3 then "Medium" else "Hard"
+end
+
+function GymTiers.comboLength(difficulty: number): number
+	return 3 + math.floor(difficulty * 3 + 0.5)
+end
+
+function GymTiers.stationSettings(difficulty: number)
+	return {
+		slabTravelSeconds = 1.35 - 0.55 * difficulty,
+		slabIntervalScale = 1.18 - 0.44 * difficulty,
+		circlePixels = 88 - 36 * difficulty,
+		approachTimeScale = 1.12 - 0.40 * difficulty,
+		dynoZoneWidth = 0.28 - 0.14 * difficulty,
+		dynoTargetSpeed = 1.1 + difficulty,
+		chargeSpeed = 0.78 + 0.45 * difficulty,
+		gripZoneWidth = 0.32 - 0.16 * difficulty,
+		gripTargetSpeed = 0.85 + 0.85 * difficulty,
+		comboLength = GymTiers.comboLength(difficulty),
+	}
+end
+
+function GymTiers.leaveFraction(elapsed: number): number
+	return if elapsed < 10 then 0 else math.min(1, elapsed / GymTiers.ROUND_DURATION)
+end
+
+function GymTiers.calculateRoundXP(normalizedScore: number, fraction: number?): (number, number, number)
 	local clampedScore = math.clamp(normalizedScore, 0, 1)
 	local performance = GymTiers.MIN_PERFORMANCE + (GymTiers.MAX_PERFORMANCE - GymTiers.MIN_PERFORMANCE) * clampedScore
-	local primaryXP = math.floor(GymTiers.BASE_ROUND_XP * performance + 0.5)
-	local secondaryXP = math.floor(GymTiers.BASE_ROUND_XP * GymTiers.SECONDARY_XP_RATIO * performance + 0.5)
+	local primaryXP = math.floor(GymTiers.BASE_ROUND_XP * performance * (fraction or 1) + 0.5)
+	local secondaryXP = math.floor(GymTiers.BASE_ROUND_XP * GymTiers.SECONDARY_XP_RATIO * performance * (fraction or 1) + 0.5)
 	return primaryXP, performance, secondaryXP
 end
 

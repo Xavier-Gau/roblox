@@ -17,6 +17,8 @@ local ClimbService = require(script.Parent:WaitForChild("ClimbService"))
 local GymService = require(script.Parent:WaitForChild("GymService"))
 local YardService = require(script.Parent:WaitForChild("YardService"))
 
+local DevService = require(script.Parent.DevService)
+
 DataService.init()
 StatService.init(DataService)
 EconomyService.init(DataService)
@@ -24,12 +26,15 @@ ClimbService.init(DataService, StatService, EconomyService, world)
 GymService.init(DataService, StatService, EconomyService, world, ClimbService)
 YardService.init(DataService, StatService, EconomyService, world)
 
+DevService.init(DataService, GymService, YardService, ClimbService)
+
 -- Merge live runtime states into every StateUpdated / GetInitialState snapshot
 DataService.setRuntimeProvider(function(player: Player)
 	local gym = GymService.getRuntimeState(player)
 	local yard = YardService.getRuntimeState(player)
 	local climb = ClimbService.getRuntimeState(player)
 	return {
+		devTools = DevService.allowed(player),
 		inGym = gym.inGym,
 		gymTicketActive = gym.gymTicketActive,
 		activeRoundStat = gym.activeRoundStat,

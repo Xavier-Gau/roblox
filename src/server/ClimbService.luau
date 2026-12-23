@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = Shared:WaitForChild("Config")
 local Stats = require(Config:WaitForChild("Stats"))
+local GymTiers = require(Config:WaitForChild("GymTiers"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 export type ClimbSession = {
@@ -22,9 +23,14 @@ export type ClimbSession = {
 	lastTickClock: number,
 	lastMistakeClock: number?,
 	summitAwarded: boolean,
+	challenge: {id: number, holdId: string, started: number, targetScore: number, perfect: boolean}?,
 }
 
 local DISTANCE_EPSILON = 0.03
+local MOUNTAIN_DIFFICULTY = { PebbleHill = 0, GraniteRidge = 0.5, PineCrag = 1 }
+local BURST_STATIONS = { "Reach", "Technique", "Endurance" }
+local BURST_SECONDS = 6
+local nextChallenge = 0
 local MIN_MOVE_INTERVAL = 0.16
 local MISTAKE_STAMINA_COST = 2.0
 local MISTAKE_COOLDOWN = 0.15
@@ -130,6 +136,7 @@ local function triggerSafeSlip(player: Player, reason: string)
 		return
 	end
 
+	session.challenge = nil
 	local caps = StatService.getCapabilities(player)
 
 	if session.lastRestLedgeHoldId then
@@ -242,6 +249,7 @@ function ClimbService.getRuntimeState(player: Player)
 end
 
 function ClimbService.startClimb(player: Player, mountainId: string)
+	if sessions[player] then return end
 	local mWorld = World.mountains[mountainId]
 	if not mWorld then
 		DataService.sendToast(player, "Climb", "Unknown mountain route.", "error")
@@ -294,13 +302,14 @@ function ClimbService.startClimb(player: Player, mountainId: string)
 	DataService.sendToast(
 		player,
 		"On the Wall: " .. mWorld.config.name,
-		"Move direction snaps to the next hold. Tap/click or press GRAB!",
+		"Choose a hold to play its challenge. Complete it to move.",
 		"info"
 	)
 	sendClimbState(player, { started = true })
 end
 
-function ClimbService.handleGrabHold(player: Player, targetHoldId: any, clientTimingError: any)
+local function attemptHold(player: Player, payload: any, starting: boolean)
+	local targetHoldId = payload.holdId
 	if type(targetHoldId) ~= "string" then
 		return
 	end
@@ -328,7 +337,7 @@ function ClimbService.handleGrabHold(player: Player, targetHoldId: any, clientTi
 	if not currentHold or not targetHold then
 		return
 	end
-	if targetHold.holdId == currentHold.holdId then
+	if targetHold.index ~= currentHold.index + 1 then
 		return
 	end
 
@@ -360,13 +369,37 @@ function ClimbService.handleGrabHold(player: Player, targetHoldId: any, clientTi
 		end
 	end
 
-	-- Validate Technique perfect timing window for 50% stamina cost discount
-	local isPerfect = false
-	if type(clientTimingError) == "number" and clientTimingError == clientTimingError and clientTimingError >= 0 then
-		if clientTimingError <= (caps.perfectWindow * 0.5 + 0.025) then
-			isPerfect = true
-		end
+	local pending = session.challenge
+	if starting then
+		if pending and now - pending.started < BURST_SECONDS + 3 then return end
+		local difficulty = MOUNTAIN_DIFFICULTY[session.mountainId]
+		local station = if targetHold.isDyno then "Jump" else BURST_STATIONS[(targetHold.index - 1) % #BURST_STATIONS + 1]
+		local targetScore = if station == "Endurance" then GymTiers.comboLength(difficulty) * 1.05
+			elseif station == "Jump" then 0.85 else 1.4 + difficulty * 0.6
+		nextChallenge += 1
+		local timing = payload.timingError
+		session.challenge = {
+			id = nextChallenge, holdId = targetHoldId, started = now, targetScore = targetScore,
+			perfect = type(timing) == "number" and timing >= 0 and timing <= caps.perfectWindow * 0.5 + 0.025,
+		}
+		sendClimbState(player, {burst = {
+			id = nextChallenge, roundId = tostring(nextChallenge), holdId = targetHoldId,
+			statId = station, stationName = Stats.DEFINITIONS[station].stationName,
+			targetScore = targetScore, difficulty = difficulty, duration = BURST_SECONDS,
+		}})
+		return
 	end
+
+	if not pending or pending.id ~= payload.id or pending.holdId ~= targetHoldId then return end
+	session.challenge = nil
+	local elapsed = now - pending.started
+	local score = payload.score
+	if elapsed < 0.15 or elapsed > BURST_SECONDS + 3 or type(score) ~= "number"
+		or not (score >= pending.targetScore - 0.00001 and score <= pending.targetScore + 2) then
+		ClimbService.handleMistake(player)
+		return
+	end
+	local isPerfect = pending.perfect
 
 	local moveCost = if isPerfect then caps.moveCost * Stats.PERFECT_COST_MULTIPLIER else caps.moveCost
 	if session.stamina < moveCost then
@@ -451,8 +484,10 @@ function ClimbService.init(dataService: any, statService: any, economyService: a
 	climbRequestEvent.OnServerEvent:Connect(function(player: Player, action: any, payload: any)
 		if action == "StartClimb" and type(payload) == "table" and type(payload.mountainId) == "string" then
 			ClimbService.startClimb(player, payload.mountainId)
-		elseif action == "GrabHold" and type(payload) == "table" then
-			ClimbService.handleGrabHold(player, payload.holdId, payload.timingError)
+		elseif action == "BeginHold" and type(payload) == "table" then
+			attemptHold(player, payload, true)
+		elseif action == "FinishHold" and type(payload) == "table" then
+			attemptHold(player, payload, false)
 		elseif action == "Mistake" then
 			ClimbService.handleMistake(player)
 		elseif action == "DropOff" then
@@ -483,7 +518,7 @@ function ClimbService.init(dataService: any, statService: any, economyService: a
 				return
 			end
 			local session = sessions[player]
-			if session and session.mountainId == mId and session.currentHoldIndex >= (mWorld.config.moves - 1) then
+			if session and session.mountainId == mId and session.currentHoldIndex >= mWorld.config.moves then
 				completeSummit(player)
 			end
 		end)

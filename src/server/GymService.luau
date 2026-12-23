@@ -233,6 +233,7 @@ local function handleStartRound(player: Player, statId: any)
 	gymRoundEvent:FireClient(player, "Started", {
 		roundId = roundId,
 		statId = typedStat,
+		level = profile.stats[typedStat],
 		secondaryStatId = secondaryStat,
 		stationName = station.name,
 		duration = GymTiers.ROUND_DURATION,
@@ -240,7 +241,7 @@ local function handleStartRound(player: Player, statId: any)
 	})
 end
 
-local function handleFinishRound(player: Player, payload: any)
+local function handleFinishRound(player: Player, payload: any, leaving: boolean)
 	local round = activeRounds[player]
 	if not round or type(payload) ~= "table" then
 		return
@@ -255,20 +256,21 @@ local function handleFinishRound(player: Player, payload: any)
 	dismountPlayer(player, statId)
 
 	-- Server-side duration sanity check (45s nominal round)
-	if elapsed < GymTiers.MIN_SERVER_ROUND_SECONDS or elapsed > GymTiers.MAX_SERVER_ROUND_SECONDS then
+	if (not leaving and elapsed < GymTiers.MIN_SERVER_ROUND_SECONDS) or elapsed > GymTiers.MAX_SERVER_ROUND_SECONDS then
 		DataService.sendToast(player, "Round Invalid", "Training round duration failed validation.", "warning")
 		gymRoundEvent:FireClient(player, "Ended", { accepted = false })
 		return
 	end
 
 	local rawScore = payload.score
-	if type(rawScore) ~= "number" or rawScore ~= rawScore or rawScore < 0 then
+	if type(rawScore) ~= "number" or rawScore ~= rawScore or rawScore == math.huge or rawScore < 0 then
 		rawScore = 0
 	end
 
 	local target = STATION_TARGET_SCORES[statId] or 20
-	local normalized = math.clamp(rawScore / target, 0, 1)
-	local primaryXP, performance, secondaryXP = GymTiers.calculateRoundXP(normalized)
+	local fraction = if leaving then GymTiers.leaveFraction(elapsed) else 1
+	local normalized = math.clamp(rawScore / math.max(1, target * fraction), 0, 1)
+	local primaryXP, performance, secondaryXP = GymTiers.calculateRoundXP(normalized, fraction)
 
 	local def = Stats.DEFINITIONS[statId]
 	local secondaryStat = def.secondaryStat
@@ -276,7 +278,7 @@ local function handleFinishRound(player: Player, payload: any)
 
 	DataService.sendToast(
 		player,
-		def.stationName .. " Complete!",
+		if leaving then "Left Training" else def.stationName .. " Complete!",
 		string.format(
 			"+%d %s XP & +%d %s XP (%.2fx perf)",
 			primaryXP,
@@ -291,6 +293,7 @@ local function handleFinishRound(player: Player, payload: any)
 	StatService.addXP(player, secondaryStat, secondaryXP)
 	gymRoundEvent:FireClient(player, "Ended", {
 		accepted = true,
+		leftEarly = leaving,
 		statId = statId,
 		secondaryStatId = secondaryStat,
 		stationName = def.stationName,
@@ -300,7 +303,7 @@ local function handleFinishRound(player: Player, payload: any)
 	})
 end
 
-local function handleCancelRound(player: Player)
+function GymService.cancelRound(player: Player)
 	local round = activeRounds[player]
 	if round then
 		local statId = round.statId
@@ -328,10 +331,8 @@ function GymService.init(dataService: any, statService: any, economyService: any
 	gymRoundEvent.OnServerEvent:Connect(function(player: Player, action: any, payload: any)
 		if action == "Start" and type(payload) == "table" then
 			handleStartRound(player, payload.statId)
-		elseif action == "Finish" then
-			handleFinishRound(player, payload)
-		elseif action == "Cancel" then
-			handleCancelRound(player)
+		elseif action == "Finish" or action == "Leave" then
+			handleFinishRound(player, payload, action == "Leave")
 		end
 	end)
 

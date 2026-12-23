@@ -46,6 +46,11 @@ local activeRoundId: string? = nil
 local activeStat: Stats.StatId? = nil
 local activeSecondaryStat: Stats.StatId? = nil
 local activeStationModel: Model? = nil
+local settings = GymTiers.stationSettings(0)
+local exitBtn: TextButton
+type Burst = {origin: BasePart, target: BasePart, done: (number) -> (), exit: () -> ()}
+local burst: Burst? = nil
+local characterTween: Tween? = nil
 local activeDuration = 45
 local activeTargetScore = 30
 local startTime = 0
@@ -115,6 +120,10 @@ local function recordPartOriginal(part: BasePart)
 end
 
 local function clearRoundVisuals()
+	if characterTween then
+		characterTween:Cancel()
+		characterTween = nil
+	end
 	if activeTween then
 		activeTween:Cancel()
 		activeTween = nil
@@ -186,6 +195,7 @@ local function restoreCameraAndPrompts()
 end
 
 local function getCharacterRoot(): BasePart?
+	if burst then return nil end
 	local char = localPlayer.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	return if hrp and hrp:IsA("BasePart") then hrp else nil
@@ -201,6 +211,7 @@ local function tweenCharacterTo(targetCF: CFrame, duration: number)
 		TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		{ CFrame = targetCF }
 	)
+	characterTween = tween
 	tween:Play()
 end
 
@@ -361,6 +372,8 @@ local function updateTopHUD(elapsed: number)
 	local priXP, perf, secXP = GymTiers.calculateRoundXP(norm)
 	xpLbl.Text = string.format("+%d / +%d XP (%.2fx)", priXP, secXP, perf)
 
+	if burst then xpLbl.Text = string.format("%d%%", math.min(100, math.floor(norm * 100))) end
+
 	if combo >= 2 then
 		comboLbl.Visible = true
 		comboLbl.Text = string.format("COMBO ×%d", combo)
@@ -369,16 +382,41 @@ local function updateTopHUD(elapsed: number)
 	end
 end
 
-local function finishRound()
+local function closeMinigame()
+	activeRoundId = nil
+	finishedSent = true
+	clearRoundVisuals()
+	if burst then
+		burst = nil
+		ProximityPromptService.Enabled = true
+	else
+		restoreCameraAndPrompts()
+	end
+	topBar.Visible = false
+	bottomHint.Visible = false
+	stageFrame.Visible = false
+end
+
+local function finishRound(leaving: boolean?)
 	if not activeRoundId or finishedSent then
 		return
 	end
 	finishedSent = true
 	local rId = activeRoundId
 	local finalScore = currentScore
-	clearRoundVisuals()
-	hintLbl.Text = "Banking Dual-Stat XP..."
-	Remotes.getEvent("GymRoundAction"):FireServer("Finish", {
+	if burst then
+		local done = burst.done
+		closeMinigame()
+		done(finalScore)
+		return
+	end
+	if leaving then
+		closeMinigame()
+	else
+		clearRoundVisuals()
+		hintLbl.Text = "Banking Dual-Stat XP..."
+	end
+	Remotes.getEvent("GymRoundAction"):FireServer(if leaving then "Leave" else "Finish", {
 		roundId = rId,
 		score = finalScore,
 	})
@@ -421,6 +459,11 @@ local function startCameraFollow(stationModel: Model)
 end
 
 local function getOrderedNodes(stationModel: Model, prefix: string): { BasePart }
+	if burst then
+		if prefix == "ArcDot_" then return {} end
+		if prefix == "Target_" then return {burst.target} end
+		return {burst.origin, burst.target}
+	end
 	local folder = stationModel:FindFirstChild("InteractiveNodes")
 	local list: { BasePart } = {}
 	if not folder then
@@ -540,7 +583,7 @@ local function runSlabSekai(stationModel: Model)
 	makeStroke(highway, Color3.fromRGB(92, 214, 138), 2)
 
 	local JUDGE_Y = 0.80
-	local TRAVEL_SEC = 1.15
+	local TRAVEL_SEC = settings.slabTravelSeconds
 	local laneFlashes: { Frame } = {}
 	local receptorButtons: { TextButton } = {}
 
@@ -739,7 +782,7 @@ local function runSlabSekai(stationModel: Model)
 			lastLane = lane
 			spawnNote(lane)
 			local gap = math.max(0.42, 0.72 - math.min(elapsed, 30) * 0.008)
-			nextSpawnClock = now + gap
+			nextSpawnClock = now + gap * settings.slabIntervalScale
 		end
 
 		for i = #notes, 1, -1 do
@@ -773,7 +816,7 @@ local function runCampusOsu(stationModel: Model)
 	phaseBadge.Visible = true
 	phaseBadge.Text = "OSU! • APPROACH CIRCLES"
 	phaseBadge.TextColor3 = Color3.fromRGB(108, 224, 255)
-	hintLbl.Text = "Click/Tap circle #1 as the outer approach ring hits the rim! (Or hover + Z/X)"
+	hintLbl.Text = "Click/Tap circle #1 as the outer approach ring hits the rim! (Or hover + Z)"
 
 	local playfield = Instance.new("Frame")
 	playfield.Name = "OsuPlayfield"
@@ -821,7 +864,7 @@ local function runCampusOsu(stationModel: Model)
 	local lastPos = Vector2.new(0.5, 0.5)
 	local nextSpawn = os.clock() + 0.35
 	local rungCursor = 1
-	local CIRCLE_PX = 76
+	local CIRCLE_PX = settings.circlePixels
 
 	local function recordMiss(worldNormPos: Vector2?, reason: string?)
 		combo = 0
@@ -875,7 +918,7 @@ local function runCampusOsu(stationModel: Model)
 		local ny = math.clamp(lastPos.Y + math.sin(angle) * distScale, 0.18, 0.82)
 		lastPos = Vector2.new(nx, ny)
 
-		local approachDur = math.max(0.88, 1.38 - math.min(combo, 18) * 0.025)
+		local approachDur = math.max(0.88, 1.38 - math.min(combo, 18) * 0.025) * settings.approachTimeScale
 		local seq = nextSeq
 		nextSeq += 1
 		local col = palette[(seq % #palette) + 1]
@@ -935,7 +978,7 @@ local function runCampusOsu(stationModel: Model)
 		recordMiss(nil, "✗ MISS (Missed Circle)")
 	end)
 
-	-- Strict osu! keyboard support: only Z / X when hovering directly over the active circle!
+	-- Strict osu! keyboard support: only Z when hovering directly over the active circle!
 	inputBeganConn = UserInputService.InputBegan:Connect(function(input)
 		if finishedSent or UserInputService:GetFocusedTextBox() ~= nil then
 			return
@@ -946,7 +989,7 @@ local function runCampusOsu(stationModel: Model)
 		if InputValidator.isIgnoredKey(input.KeyCode.Name) then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.Z or input.KeyCode == Enum.KeyCode.X then
+		if input.KeyCode == Enum.KeyCode.Z then
 			local mPos = UserInputService:GetMouseLocation()
 			for _, c in ipairs(circles) do
 				if not c.cleared and c.seq == nextExpectedSeq then
@@ -1011,7 +1054,7 @@ end
 local function runDynoChargeLaunch(stationModel: Model)
 	local targets = getOrderedNodes(stationModel, "Target_")
 	local dots = getOrderedNodes(stationModel, "ArcDot_")
-	local mountAnchor = stationModel:FindFirstChild("MountAnchor")
+	local mountAnchor = if burst then burst.origin else stationModel:FindFirstChild("MountAnchor")
 	if #targets == 0 or not mountAnchor or not mountAnchor:IsA("BasePart") then
 		return
 	end
@@ -1041,7 +1084,7 @@ local function runDynoChargeLaunch(stationModel: Model)
 	local barStroke = makeStroke(bar, Color3.fromRGB(255, 168, 52), 2.5)
 
 	local sweetZone = Instance.new("Frame")
-	sweetZone.Size = UDim2.new(1, -6, 0.22, 0)
+	sweetZone.Size = UDim2.new(1, -6, settings.dynoZoneWidth, 0)
 	sweetZone.AnchorPoint = Vector2.new(0.5, 0.5)
 	sweetZone.Position = UDim2.new(0.5, 0, 0.30, 0)
 	sweetZone.BackgroundColor3 = Color3.fromRGB(82, 242, 142)
@@ -1077,7 +1120,7 @@ local function runDynoChargeLaunch(stationModel: Model)
 	local startCF = mountAnchor.CFrame
 	local targetIdx = 2
 	local sweetCenter = 0.72
-	local sweetHalf = 0.11
+	local sweetHalf = sweetZone.Size.Y.Scale / 2
 	local charge = 0
 	local charging = false
 	local launching = false
@@ -1114,6 +1157,7 @@ local function runDynoChargeLaunch(stationModel: Model)
 		end
 	end
 
+	local launchRound = activeRoundId
 	local function releaseLaunch()
 		if launching or finishedSent then
 			return
@@ -1137,7 +1181,7 @@ local function runDynoChargeLaunch(stationModel: Model)
 			local dur = 0.34
 			local tStart = os.clock()
 			local ctrl = Vector3.new((p0.X + destPos.X) * 0.5, math.max(p0.Y, destPos.Y) + 3.4, (p0.Z + destPos.Z) * 0.5)
-			while os.clock() - tStart < dur and not finishedSent do
+			while os.clock() - tStart < dur and not finishedSent and launchRound == activeRoundId do
 				local a = math.clamp((os.clock() - tStart) / dur, 0, 1)
 				local u = 1 - a
 				if hrp then
@@ -1145,7 +1189,7 @@ local function runDynoChargeLaunch(stationModel: Model)
 				end
 				RunService.RenderStepped:Wait()
 			end
-			if finishedSent then
+			if finishedSent or launchRound ~= activeRoundId then
 				return
 			end
 			if stuckPerfect then
@@ -1175,7 +1219,7 @@ local function runDynoChargeLaunch(stationModel: Model)
 				end)
 			end
 			task.wait(0.28)
-			if not finishedSent then
+			if not finishedSent and launchRound == activeRoundId then
 				tweenCharacterTo(startCF, 0.22)
 				selectTarget()
 				launching = false
@@ -1231,11 +1275,11 @@ local function runDynoChargeLaunch(stationModel: Model)
 			return
 		end
 		tClock += dt
-		sweetCenter = 0.62 + math.sin(tClock * 1.45) * 0.20
+		sweetCenter = 0.62 + math.sin(tClock * settings.dynoTargetSpeed) * 0.20
 		sweetZone.Position = UDim2.new(0.5, 0, 1 - sweetCenter, 0)
 
 		if charging and not launching then
-			charge = math.min(1.06, charge + dt * 0.96)
+			charge = math.min(1.06, charge + dt * settings.chargeSpeed)
 			local hrp = getCharacterRoot()
 			if hrp then
 				hrp.CFrame = startCF * CFrame.new(0, -math.min(1.1, charge * 1.1), 0)
@@ -1284,7 +1328,7 @@ local function runHangboardTension(stationModel: Model)
 	makeText(tBar, "GRIP", UDim2.new(1, 0, 0, 18), UDim2.new(0, 0, 1, 4), Color3.fromRGB(255, 255, 255), 11, true)
 
 	local greenZone = Instance.new("Frame")
-	greenZone.Size = UDim2.new(1, -6, 0.26, 0)
+	greenZone.Size = UDim2.new(1, -6, settings.gripZoneWidth, 0)
 	greenZone.AnchorPoint = Vector2.new(0.5, 0.5)
 	greenZone.Position = UDim2.new(0.5, 0, 0.5, 0)
 	greenZone.BackgroundColor3 = Color3.fromRGB(78, 232, 136)
@@ -1416,7 +1460,7 @@ local function runHangboardTension(stationModel: Model)
 			setPhase(not isRest)
 		end
 
-		zoneCenter = 0.5 + math.sin(elapsedClock * 1.15) * 0.28
+		zoneCenter = 0.5 + math.sin(elapsedClock * settings.gripTargetSpeed) * 0.28
 		greenZone.Position = UDim2.new(0.5, 0, 1 - zoneCenter, 0)
 
 		local vel = if holding then 0.72 else -0.58
@@ -1439,7 +1483,7 @@ local function runHangboardTension(stationModel: Model)
 				combo = 0
 			end
 		else
-			if math.abs(tension - zoneCenter) <= 0.13 and heat < 0.98 then
+			if math.abs(tension - zoneCenter) <= greenZone.Size.Y.Scale / 2 and heat < 0.98 then
 				heat = math.min(1.0, heat + dt * 0.18)
 				currentScore += dt * 1.15
 				if math.floor(currentScore) > combo * 3 then
@@ -1470,7 +1514,7 @@ end
 -- =========================================================================
 local function runTraverseComboPacing(stationModel: Model)
 	local holds = getOrderedNodes(stationModel, "TraverseHold_")
-	if #holds < 3 then
+	if #holds < 2 then
 		return
 	end
 	for _, h in ipairs(holds) do
@@ -1563,12 +1607,12 @@ local function runTraverseComboPacing(stationModel: Model)
 		table.clear(tiles)
 		table.clear(sequence)
 
-		local len = if combo >= 8 then 5 else 4
+		local len = settings.comboLength
 		for i = 1, len do
 			local d = ALL_DIRS[math.random(1, #ALL_DIRS)]
 			sequence[i] = d
 			local tile = Instance.new("TextLabel")
-			tile.Size = UDim2.new(0, 56, 0, 52)
+			tile.Size = UDim2.new(0, 50, 0, 52)
 			tile.BackgroundColor3 = Color3.fromRGB(36, 44, 62)
 			tile.Text = InputValidator.getDirectionArrow(d)
 			tile.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -1734,14 +1778,16 @@ local function runTraverseComboPacing(stationModel: Model)
 	end)
 end
 
-local function beginRound(payload: { [string]: any })
+local function beginRound(payload: { [string]: any }, mountain: Model?)
 	clearRoundVisuals()
-	restoreCameraAndPrompts()
+	if savedCameraType then restoreCameraAndPrompts() end
 	summaryCard.Visible = false
 
 	activeRoundId = payload.roundId
 	activeStat = payload.statId
 	activeSecondaryStat = payload.secondaryStatId or (GymTiers.getSecondaryStat(tostring(activeStat)) :: Stats.StatId?)
+	local difficulty = payload.difficulty or GymTiers.difficulty(payload.level)
+	settings = GymTiers.stationSettings(difficulty)
 	activeDuration = payload.duration or 45
 	activeTargetScore = payload.targetScore or 30
 	currentScore = 0
@@ -1752,23 +1798,25 @@ local function beginRound(payload: { [string]: any })
 	local world = Workspace:FindFirstChild("CruxWorld")
 	local gym = world and world:FindFirstChild("ClimbingGym")
 	local station = gym and gym:FindFirstChild("GymStation_" .. tostring(activeStat))
-	activeStationModel = if station and station:IsA("Model") then station else nil
+	activeStationModel = if mountain then mountain elseif station and station:IsA("Model") then station else nil
 
 	local priDef = Stats.DEFINITIONS[activeStat :: Stats.StatId]
 	local secDef = if activeSecondaryStat then Stats.DEFINITIONS[activeSecondaryStat] else nil
-	titleLbl.Text = payload.stationName or "Gym Station"
+	titleLbl.Text = string.format("%s • %s", payload.stationName, GymTiers.tier(difficulty))
 	dualTagLbl.Text = string.format(
 		"+%s (100%%) & +%s (50%%)",
 		if priDef then priDef.displayName else tostring(activeStat),
 		if secDef then secDef.displayName else "?"
 	)
+	dualTagLbl.Text = if burst then "Complete the hold challenge" else string.format("Lv %d  •  %s", payload.level, dualTagLbl.Text)
+	exitBtn.Text = if burst then "Exit Climb" else "Leave Training"
 	topBar.Visible = true
 	bottomHint.Visible = true
 	stageFrame.Visible = true
 	ProximityPromptService.Enabled = false
 
 	if activeStationModel then
-		startCameraFollow(activeStationModel)
+		if not burst then startCameraFollow(activeStationModel) end
 		if activeStat == "Technique" then
 			runSlabSekai(activeStationModel)
 		elseif activeStat == "Reach" then
@@ -1787,13 +1835,23 @@ local function beginRound(payload: { [string]: any })
 		while activeRoundId == rId and not finishedSent do
 			local elapsed = os.clock() - startTime
 			updateTopHUD(elapsed)
-			if elapsed >= activeDuration then
+			if elapsed >= activeDuration or (burst and currentScore >= activeTargetScore) then
 				finishRound()
 				break
 			end
 			task.wait(0.08)
 		end
 	end)
+end
+
+function GymMinigameController.stopBurst()
+	if burst then closeMinigame() end
+end
+
+function GymMinigameController.startBurst(payload, mountain: Model, context: Burst)
+	GymMinigameController.stopBurst()
+	burst = context
+	beginRound(payload, mountain)
 end
 
 function GymMinigameController.init()
@@ -1814,7 +1872,10 @@ function GymMinigameController.init()
 
 	-- Slim dual-stat top action pill
 	topBar = Instance.new("Frame")
-	topBar.Size = UDim2.new(0, 560, 0, 64)
+	topBar.Size = UDim2.new(1, -12, 0, 64)
+	local limit = Instance.new("UISizeConstraint")
+	limit.MaxSize = Vector2.new(560, 64)
+	limit.Parent = topBar
 	topBar.AnchorPoint = Vector2.new(0.5, 0)
 	topBar.Position = UDim2.new(0.5, 0, 0, 72)
 	topBar.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
@@ -1829,30 +1890,31 @@ function GymMinigameController.init()
 	titleLbl = makeText(topBar, "Station", UDim2.new(0.42, 0, 0, 20), UDim2.new(0, 14, 0, 5), Color3.fromRGB(255, 255, 255), 15, true, Enum.TextXAlignment.Left)
 	dualTagLbl = makeText(topBar, "+Primary & +Secondary", UDim2.new(0.48, 0, 0, 16), UDim2.new(0, 14, 0, 25), Color3.fromRGB(118, 224, 255), 11, true, Enum.TextXAlignment.Left)
 	timerLbl = makeText(topBar, "45.0s", UDim2.new(0, 62, 0, 22), UDim2.new(0.47, 0, 0, 6), Color3.fromRGB(255, 226, 108), 15, true)
-	xpLbl = makeText(topBar, "+0 / +0 XP (1.00x)", UDim2.new(0, 150, 0, 22), UDim2.new(1, -244, 0, 6), Color3.fromRGB(112, 248, 156), 12, true, Enum.TextXAlignment.Right)
+	xpLbl = makeText(topBar, "+0 / +0 XP (1.00x)", UDim2.new(0.47, -14, 0, 18), UDim2.new(0.5, 0, 0, 26), Color3.fromRGB(112, 248, 156), 12, true, Enum.TextXAlignment.Right)
 
-	local exitBtn = Instance.new("TextButton")
+	exitBtn = Instance.new("TextButton")
 	exitBtn.Size = UDim2.new(0, 82, 0, 26)
 	exitBtn.Position = UDim2.new(1, -90, 0, 8)
 	exitBtn.BackgroundColor3 = Color3.fromRGB(154, 42, 46)
-	exitBtn.Text = "Dismount"
+	exitBtn.Text = "Leave Training"
 	exitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	exitBtn.FontFace = Font.fromEnum(Enum.Font.GothamBold)
 	exitBtn.TextSize = 12
 	exitBtn.BorderSizePixel = 0
 	makeCorner(exitBtn, 7)
 	exitBtn.Parent = topBar
-	exitBtn.MouseButton1Click:Connect(function()
-		if activeRoundId then
-			activeRoundId = nil
-			finishedSent = true
-			clearRoundVisuals()
-			restoreCameraAndPrompts()
-			topBar.Visible = false
-			bottomHint.Visible = false
-			stageFrame.Visible = false
-			Remotes.getEvent("GymRoundAction"):FireServer("Cancel")
+	local function leave()
+		if not activeRoundId or finishedSent then return end
+		if burst then
+			burst.exit()
+		else
+			finishRound(true)
 		end
+	end
+	exitBtn.Activated:Connect(leave)
+	UserInputService.InputBegan:Connect(function(input)
+		if UserInputService:GetFocusedTextBox() then return end
+		if input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.X then leave() end
 	end)
 
 	local timerTrack = Instance.new("Frame")
@@ -1920,14 +1982,8 @@ function GymMinigameController.init()
 		if action == "Started" and type(payload) == "table" then
 			beginRound(payload)
 		elseif action == "Ended" then
-			activeRoundId = nil
-			finishedSent = true
-			clearRoundVisuals()
-			restoreCameraAndPrompts()
-			topBar.Visible = false
-			bottomHint.Visible = false
-			stageFrame.Visible = false
-			if type(payload) == "table" and payload.accepted == true then
+			if activeRoundId then closeMinigame() end
+			if type(payload) == "table" and payload.accepted == true and not payload.leftEarly then
 				showSummaryCard(payload)
 			end
 		end

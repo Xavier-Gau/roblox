@@ -10,6 +10,8 @@ local UIController = require(script.Parent:WaitForChild("UIController"))
 local ClimbController = require(script.Parent:WaitForChild("ClimbController"))
 local GymMinigameController = require(script.Parent:WaitForChild("GymMinigameController"))
 
+local DevPanel = require(script.Parent.DevPanel)
+
 UIController.init()
 ClimbController.init(UIController)
 GymMinigameController.init()
@@ -22,6 +24,7 @@ local function applySnapshot(snapshot: any)
 	if type(snapshot) ~= "table" then
 		return
 	end
+	if snapshot.runtime and snapshot.runtime.devTools then DevPanel.init() end
 	UIController.updateState(snapshot)
 	ClimbController.updateSnapshot(snapshot)
 end
