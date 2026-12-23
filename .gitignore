@@ -1,0 +1,9 @@
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+*~
+.vscode/
+
+# Note: CRUX.rbxl is intentionally tracked at the repository root
