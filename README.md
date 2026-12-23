@@ -1,3 +1,74 @@
 # CRUX: Climbing Gym & Mountains
 
-A Roblox climbing and training game built with Rojo.
+Playable **Lean Launch MVP** of **CRUX: Climbing Gym & Mountains**, built with [Rojo](https://rojo.space/) (`7.8.1`) and strict-friendly Luau.
+
+## Quick Play (Roblox Studio)
+1. Download **`CRUX.rbxl`** from the root of this repository (or from the GitHub Actions `CRUX-rbxl` workflow artifact).
+2. Double-click **`CRUX.rbxl`** to open it in Roblox Studio.
+3. Click **Play** — DataStore automatically falls back to clean in-memory session storage in unpublished local places, so there are zero errors out of the box.
+
+## What's Included in the MVP
+- **Basecamp Plaza (~1,500×1,500 valley):** Trails radiating to 3 launch mountains, **Summit Board**, **Climbing Gym** (5 stations + Ticket Desk), **Outdoor AFK Yard**, and **Gear Shop**.
+- **3 Launch Mountains (`src/shared/Config/Mountains.luau`):**
+  | Mountain | Height | Moves | Rest Ledges | Gate CR | Crux (Reach / Jump) | Rewards (1st / Repeat) |
+  | --- | ---: | ---: | --- | ---: | --- | --- |
+  | **Pebble Hill** | 60 | 10 | None | 5 | 6.0 / 7.0 | 100 / 30 coins |
+  | **Granite Ridge** | 120 | 20 | Every 16 moves | 20 | 6.8 / 8.0 | 400 / 100 coins |
+  | **Pine Crag** | 200 | 33 | Every 21 moves | 45 | 7.8 / 9.3 | 1,200 / 300 coins |
+- **5 Stats (`Lv 1–40`, `CR = 5–200`, `src/shared/Config/Stats.luau`):**
+  - **Reach** (`Campus Board`): `6.0 + 0.20 * L` studs
+  - **Jump** (`Dyno Pads`): `7.0 + 0.25 * L` studs
+  - **Grip** (`Hangboard`): `100 + 5 * L` stamina pool
+  - **Technique** (`Slab Route`): `MoveCost = max(3.0, 6 * (1 - 0.012 * L))`, `PerfectWindow = 0.15 + 0.005 * L` s (50% stamina cost on Perfect timing)
+  - **Endurance** (`Traverse Wall`): `4 + 0.15 * L` stamina/sec recovery on rest ledges
+  - **XP Curve:** `XP(L -> L+1) = floor(50 * 1.10^(L-1))` (geometric cumulative milestones: L10 = `679`, L20 = `2,558`, L30 = `7,432`, L40 = `20,072`)
+- **Climbing Mechanics:** Server-authoritative hold-to-hold climbing (`ClimbService` + `ClimbController`) with directional auto-snap, Reach grey-out coloring, direct tap/click hold grabbing, mobile **GRAB / DYNO** button, `Space`/`E` shortcut, animated Timing Ring, rest-ledge recovery, safe slip back to previous rest ledge (or base crash pad), and first-clear/repeat rewards.
+- **Gym (`GymService` + `GymMinigameController`):**
+  - Ticket pricing: `10 min = 100 + 6 * CR`, `30 min = 2.5×`, `60 min = 4×` (first 3 sessions free via **Welcome Pass**).
+  - Timer only counts down while inside the Gym building.
+  - 5 interactive 45-second minigames (`45 XP * performance 0.6–1.5`) with server-side duration and score validation.
+- **AFK Yard (`YardService`):** Free outdoor training for 1 stat at a time (`5 XP/min + 2 coins/min`), capped at `90 min/day` (resets `00:00 UTC`), with a **Rest Set** check-in every 4 minutes (pauses credit instead of kicking).
+- **Gear Shop (`Gear.luau` + `EconomyService`):** 5 generic slots (`Chalk Bag`, `Climbing Shoes`, `Harness`, `Dyno Boots`, `Reach Gloves`) × 4 tiers (`+2 / +4 / +6 / +8` effective levels at `1,500 / 6,000 / 20,000 / 60,000` coins).
+- **Persistence (`DataService`):** Saves stats, XP, coins, first-clear flags, owned gear, Welcome Pass count, remaining gym ticket time, and daily Yard timer via `DataStoreService` with an automatic Studio/offline in-memory fallback.
+
+## Project Layout
+```
+default.project.json         # Rojo project config (Static Baseplate, BasecampSpawn, Lighting)
+rokit.toml                   # Tool pinning (rojo 7.8.1)
+CRUX.rbxl                    # Compiled playable Roblox Studio place file
+.github/workflows/
+  build-rbxl.yml             # CI: runs Luau unit tests, builds & uploads CRUX.rbxl
+src/
+  shared/
+    Config/
+      Stats.luau             # Stat formulas, CR, XP curve (pure Luau)
+      Mountains.luau         # 3 launch mountains & route geometry (pure Luau)
+      Gear.luau              # 5 gear slots × 4 tiers (pure Luau)
+      GymTiers.luau          # Ticket pricing, Welcome Pass, round XP & Yard constants
+    Remotes.luau             # RemoteEvent / RemoteFunction registry
+    WallGenerator.luau       # Procedural Basecamp, Gym, Yard, Gear Shop & 3 Mountains
+  server/
+    Init.server.luau         # Server bootstrapper
+    DataService.luau         # DataStore + in-memory fallback
+    StatService.luau         # Effective stats, CR, XP level-ups
+    EconomyService.luau      # Coins & Gear Shop purchases
+    ClimbService.luau        # Server-authoritative climbing & safe slips
+    GymService.luau          # Timed tickets & validated 45s training rounds
+    YardService.luau         # Free AFK Yard & 4m Rest Set check-in pause
+  client/
+    Init.client.luau         # Client bootstrapper
+    UIController.luau        # HUD, modals, Route Cards, Summit Board, toasts
+    ClimbController.luau     # Auto-snap targeting, Reach grey-out, Timing Ring
+    GymMinigameController.luau # 5 interactive 45s training minigames
+tests/
+  runTests.luau              # Standalone Luau unit test suite
+```
+
+## Local Development & Verification
+```bash
+# Run unit tests
+luau tests/runTests.luau
+
+# Compile playable Roblox place file
+rojo build -o CRUX.rbxl
+```
