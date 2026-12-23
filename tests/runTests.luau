@@ -189,6 +189,61 @@ for id, exp in pairs(expectedM) do
 	end
 end
 
+-- Whole-hold boundaries: only switch after crossing the previous fifth.
+local segmentEnds = {
+	PebbleHill = {2, 4, 6, 8, 10},
+	GraniteRidge = {4, 8, 12, 16, 20},
+	PineCrag = {7, 14, 20, 27, 33},
+}
+for _, cfg in ipairs(Mountains.LIST) do
+	local first = 1
+	for segment, last in ipairs(segmentEnds[cfg.id]) do
+		for hold = first, last do
+			local index, station = Mountains.nextSegment(cfg, hold - 1)
+			assertEq(index, segment, cfg.id .. " segment at move " .. hold)
+			assertEq(station, Mountains.DEFAULT_SEGMENTS[segment], cfg.id .. " station at move " .. hold)
+		end
+		first = last + 1
+	end
+	assertEq(Mountains.segmentForMove(0, cfg.moves), 1, "Base hold")
+	assertEq(Mountains.segmentForMove(cfg.moves, cfg.moves), 5, "Summit hold")
+	local _, dyno = Mountains.getCruxIndices(cfg)
+	assertEq(Mountains.segmentForMove(dyno, cfg.moves), 5, "Dyno gap in summit push")
+end
+local custom = table.clone(Mountains.LIST[1])
+custom.segmentOrder = {"Jump", "Grip", "Technique", "Reach", "Endurance"}
+for i, station in ipairs(custom.segmentOrder) do
+	local _, actual = Mountains.nextSegment(custom, (i - 1) * 2)
+	assertEq(actual, station, "Custom segment " .. i)
+end
+
+-- Server judge checks actual aim/timing and input edges.
+local Challenge = require("../src/shared/ClimbChallenge")
+local aim = Challenge.new(1, "Reach", 0, 10)
+local beat = 10 + 1.55 * 0.8
+assertEq(Challenge.judge(aim, "Aim", false, 9.9, aim.x, aim.y), "ignore", "Banner locks aim")
+assertEq(Challenge.judge(aim, "Aim", false, 10, aim.x, aim.y), "miss", "Correct aim, wrong time")
+assertEq(Challenge.judge(aim, "Z", false, beat, 0, 0), "miss", "Correct time, wrong aim")
+assertEq(Challenge.judge(aim, "Z", false, beat, 0/0, aim.y), "miss", "Reject invalid aim coordinate")
+assertEq(Challenge.judge(aim, "Aim", false, beat, aim.x, aim.y), "move", "Timed on-target aim")
+local slab = Challenge.new(2, "Technique", 1, 0)
+slab.lane = 3
+assertEq(Challenge.judge(slab, "F", false, 0.64), "miss", "Adjacent lane misses")
+assertEq(Challenge.judge(slab, "Up", false, 0.64), "move", "Matching arrow hits slab lane")
+local dyno = Challenge.new(3, "Jump", 1, 0)
+assertEq(Challenge.judge(dyno, "Space", true, 0.7), "ignore", "Release requires charge")
+assertEq(Challenge.judge(dyno, "Space", false, 1), "update", "Charge starts")
+assertEq(Challenge.judge(dyno, "Space", false, 1.2), "ignore", "Repeated press cannot restart charge")
+assertEq(Challenge.judge(dyno, "Space", true, 1.21), "miss", "Undercharged launch misses")
+local combo = Challenge.new(4, "Endurance", 0, 0)
+combo.directions = {"LEFT", "RIGHT", "UP"}
+assertEq(Challenge.judge(combo, "A", false, 1), "update", "Traverse first arrow")
+assertEq(Challenge.judge(combo, "W", false, 1.2), "miss", "Out-of-order arrow")
+assertEq(combo.step, 1, "Miss resets traverse combo")
+local grip = Challenge.new(5, "Grip", 0.5, 0)
+Challenge.judge(grip, "Space", false, 0)
+assertEq(Challenge.judge(grip, "Space", true, 0.1), "update", "Shake before balancing cannot advance")
+
 -- 5. Gear catalog: 5 unique slots, 4 tiers (+2/+4/+6/+8 @ 1500/6000/20000/60000)
 assertEq(#Gear.SLOTS, 5, "5 gear slots")
 local seenStats: { [string]: boolean } = {}

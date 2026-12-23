@@ -22,8 +22,8 @@ Playable **Lean Launch MVP** of **CRUX: Climbing Gym & Mountains**, built with [
   - **Technique** (`Slab Route`): `MoveCost = max(3.0, 6 * (1 - 0.012 * L))`, `PerfectWindow = 0.15 + 0.005 * L` s (50% stamina cost on Perfect timing)
   - **Endurance** (`Traverse Wall`): `4 + 0.15 * L` stamina/sec recovery on rest ledges
   - **XP Curve:** `XP(L -> L+1) = floor(50 * 1.10^(L-1))` (geometric cumulative milestones: L10 = `679`, L20 = `2,558`, L30 = `7,432`, L40 = `20,072`)
-- **Climbing Mechanics (Strict Input):** Server-authoritative hold-to-hold climbing (`ClimbService` + `ClimbController` + `InputValidator`) with floating 3D keycap prompts (`[A / ←]`, `[W / ↑]`, `[D / →]`), strict `KeyCode` & mobile directional button validation (wrong keys buzz, flash red, reset combo, and cost stamina without advancing), Reach grey-out coloring, direct hold tap/click, animated Timing Ring, rest-ledge recovery, safe slips, and first-clear/repeat rewards.
-- **Mountain challenges:** Select a reachable hold to start a short Campus, Slab, or Traverse challenge. Dyno gaps use charge-and-release. Pebble Hill is Easy, Granite Ridge is Medium, and Pine Crag is Hard. Use **Exit Climb** or Backspace to return to the base pad.
+- **Mountain climbing:** Each fifth of the route uses one station, in order: Campus Board, Slab Route, Traverse Wall, Hangboard, and Dyno Pads. A successful cue advances one hold. The server checks station inputs, timing, distance, stamina, and summit rewards. Reach and Jump still gate physical gaps. Ledges restore stamina and serve as slip checkpoints. Exit Climb or Backspace returns the climber to the base pad.
+- **Route configuration:** Pebble Hill is Easy, Granite Ridge is Medium, and Pine Crag is Hard. Set a mountain’s optional five-entry `segmentOrder` in `src/shared/Config/Mountains.luau` to override the default station order. Percentage boundaries take effect after the first whole hold that reaches each fifth. On the 33-move route those holds are 7, 14, 20, and 27.
 - **Gym (`GymService` + `GymMinigameController`) — Dual-Stat Training (100% Primary + 50% Secondary XP):**
   - Each station uses its primary stat level (1–40) to set the difficulty shown on the HUD. **Leave Training**, Backspace, or X returns you to the mat. Leaving before 10 seconds earns zero XP. After that, both XP awards scale with elapsed time and performance.
   - Ticket pricing: `10 min = 100 + 6 * CR`, `30 min = 2.5×`, `60 min = 4×` (first 3 sessions free via **Welcome Pass**). Timer only counts down inside the Gym.
@@ -68,7 +68,7 @@ src/
   client/
     Init.client.luau         # Client bootstrapper
     UIController.luau        # HUD, modals, Route Cards, Summit Board, toasts
-    ClimbController.luau     # Auto-snap targeting, Reach grey-out, Timing Ring
+    ClimbController.luau     # Segment HUD, hold selection, and station controls
     GymMinigameController.luau # 5 interactive 45s training minigames
 tests/
   runTests.luau              # Standalone Luau unit test suite
@@ -79,6 +79,7 @@ tests/
 # Run unit tests
 luau tests/runTests.luau
 lune run tests/devRemote.luau
+lune run tests/climbSegments.luau
 
 # Compile playable Roblox place file
 rojo build -o CRUX.rbxl

@@ -33,21 +33,6 @@ local routeCardModal: Frame
 local yardModal: Frame
 local toastContainer: Frame
 
--- Climbing UI
-local climbHUD: Frame
-local stamCardStroke: UIStroke
-local staminaFill: Frame
-local staminaText: TextLabel
-local climbHeaderLabel: TextLabel
-local targetInfoLabel: TextLabel
-local dirButtons: { [string]: TextButton } = {}
-local dropButton: TextButton
-local timingRingFrame: Frame
-local timingMovingRing: Frame
-local timingSweetRing: Frame
-local mistakeFlashUntil = 0
-local mistakeFlashText = ""
-
 -- Persistent Yard status bar
 local yardBar: Frame
 local yardBarText: TextLabel
@@ -62,9 +47,6 @@ local yardModalSummary: TextLabel
 
 local currentSnapshot: { [string]: any }? = nil
 local activeRouteCardId: string? = nil
-
-local onDirGrabPressed: ((string) -> ())? = nil
-local onDropPressed: (() -> ())? = nil
 
 local function formatMMSS(totalSec: number): string
 	local s = math.max(0, math.floor(totalSec))
@@ -395,115 +377,6 @@ local function buildYardBar()
 	end)
 end
 
-local function buildClimbHUD()
-	climbHUD = Instance.new("Frame")
-	climbHUD.Name = "ClimbHUD"
-	climbHUD.Size = UDim2.new(1, 0, 1, 0)
-	climbHUD.BackgroundTransparency = 1
-	climbHUD.Visible = false
-	climbHUD.Parent = screenGui
-
-	-- Bottom-center Stamina card
-	local stamCard = Instance.new("Frame")
-	stamCard.Size = UDim2.new(0, 340, 0, 82)
-	stamCard.AnchorPoint = Vector2.new(0.5, 1)
-	stamCard.Position = UDim2.new(0.5, 0, 1, -22)
-	stamCard.BackgroundColor3 = Color3.fromRGB(16, 22, 32)
-	stamCard.BackgroundTransparency = 0.12
-	stamCard.BorderSizePixel = 0
-	stamCard.Parent = climbHUD
-	makeCorner(stamCard, 12)
-	local scStroke = Instance.new("UIStroke")
-	scStroke.Color = Color3.fromRGB(84, 108, 140)
-	scStroke.Thickness = 2
-	scStroke.Parent = stamCard
-	stamCardStroke = scStroke
-
-	climbHeaderLabel = makeText(stamCard, "Climbing Pebble Hill  •  Hold 0/10", UDim2.new(1, -24, 0, 20), UDim2.new(0, 12, 0, 6), Color3.fromRGB(255, 222, 120), true, 13)
-
-	local barBg = Instance.new("Frame")
-	barBg.Size = UDim2.new(1, -24, 0, 22)
-	barBg.Position = UDim2.new(0, 12, 0, 30)
-	barBg.BackgroundColor3 = Color3.fromRGB(36, 42, 54)
-	barBg.BorderSizePixel = 0
-	barBg.Parent = stamCard
-	makeCorner(barBg, 8)
-
-	staminaFill = Instance.new("Frame")
-	staminaFill.Size = UDim2.new(1, 0, 1, 0)
-	staminaFill.BackgroundColor3 = Color3.fromRGB(82, 224, 128)
-	staminaFill.BorderSizePixel = 0
-	staminaFill.Parent = barBg
-	makeCorner(staminaFill, 8)
-
-	staminaText = makeText(barBg, "105 / 105", UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), Color3.fromRGB(255, 255, 255), true, 12, Enum.TextXAlignment.Center)
-	targetInfoLabel = makeText(stamCard, "Press the exact key shown (A / W / D or Arrows)", UDim2.new(1, -24, 0, 18), UDim2.new(0, 12, 0, 56), Color3.fromRGB(190, 214, 238), false, 12)
-
-	-- Strict directional mobile touch buttons (LEFT [A], UP [W], RIGHT [D])
-	local padSpecs = {
-		{ dir = "LEFT", label = "◀ LEFT [A]", x = -226, y = -96 },
-		{ dir = "UP", label = "▲ UP [W]", x = -150, y = -156 },
-		{ dir = "RIGHT", label = "RIGHT [D] ▶", x = -74, y = -96 },
-	}
-	for _, spec in ipairs(padSpecs) do
-		local btn = makeButton(
-			climbHUD,
-			spec.label,
-			UDim2.new(0, 108, 0, 54),
-			UDim2.new(1, spec.x, 1, spec.y),
-			Color3.fromRGB(48, 60, 78)
-		)
-		btn.AnchorPoint = Vector2.new(0.5, 0)
-		btn.TextSize = 13
-		makeStroke(btn, Color3.fromRGB(120, 142, 174), 1.5)
-		local d = spec.dir
-		btn.MouseButton1Click:Connect(function()
-			if onDirGrabPressed then
-				onDirGrabPressed(d)
-			end
-		end)
-		dirButtons[d] = btn
-	end
-
-	dropButton = makeButton(climbHUD, "Exit Climb [Bksp]", UDim2.new(0, 128, 0, 32), UDim2.new(1, -148, 1, -206), Color3.fromRGB(122, 54, 54))
-	dropButton.TextSize = 12
-	dropButton.MouseButton1Click:Connect(function()
-		if onDropPressed then
-			onDropPressed()
-		end
-	end)
-
-	-- Timing Ring for Technique Perfect Window & Dyno launches
-	timingRingFrame = Instance.new("Frame")
-	timingRingFrame.Name = "TimingRing"
-	timingRingFrame.Size = UDim2.new(0, 128, 0, 128)
-	timingRingFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-	timingRingFrame.Position = UDim2.new(0.5, 0, 0.42, 0)
-	timingRingFrame.BackgroundTransparency = 1
-	timingRingFrame.Visible = false
-	timingRingFrame.Parent = climbHUD
-
-	timingSweetRing = Instance.new("Frame")
-	timingSweetRing.Size = UDim2.new(0, 64, 0, 64)
-	timingSweetRing.AnchorPoint = Vector2.new(0.5, 0.5)
-	timingSweetRing.Position = UDim2.fromScale(0.5, 0.5)
-	timingSweetRing.BackgroundTransparency = 1
-	timingSweetRing.Parent = timingRingFrame
-	makeCorner(timingSweetRing, 999)
-	makeStroke(timingSweetRing, Color3.fromRGB(92, 246, 146), 4)
-
-	timingMovingRing = Instance.new("Frame")
-	timingMovingRing.Size = UDim2.new(0, 120, 0, 120)
-	timingMovingRing.AnchorPoint = Vector2.new(0.5, 0.5)
-	timingMovingRing.Position = UDim2.fromScale(0.5, 0.5)
-	timingMovingRing.BackgroundTransparency = 1
-	timingMovingRing.Parent = timingRingFrame
-	makeCorner(timingMovingRing, 999)
-	makeStroke(timingMovingRing, Color3.fromRGB(255, 224, 92), 3)
-
-	makeText(timingRingFrame, "PERFECT", UDim2.new(1, 0, 0, 18), UDim2.new(0, 0, 1, 2), Color3.fromRGB(118, 255, 168), true, 12, Enum.TextXAlignment.Center)
-end
-
 local function refreshRouteCardModal()
 	if not activeRouteCardId or not currentSnapshot then
 		return
@@ -645,12 +518,6 @@ function UIController.init()
 	buildRouteCardModal()
 	buildYardModal()
 	buildYardBar()
-	buildClimbHUD()
-end
-
-function UIController.setClimbCallbacks(dirGrabFn: (string) -> (), dropFn: () -> ())
-	onDirGrabPressed = dirGrabFn
-	onDropPressed = dropFn
 end
 
 function UIController.openModal(modalName: string, arg: any?)
@@ -833,95 +700,6 @@ function UIController.updateState(snapshot: { [string]: any })
 
 	refreshRouteCardModal()
 	updatePhysicalWorldSigns(snapshot)
-end
-
-function UIController.flashClimbMistake(expectedText: string)
-	mistakeFlashUntil = os.clock() + 0.48
-	mistakeFlashText = expectedText
-end
-
-function UIController.updateClimbHUD(state: { [string]: any }, targetInfo: { [string]: any }?, candidateByDir: { [string]: any }?)
-	if not state or not state.active then
-		climbHUD.Visible = false
-		timingRingFrame.Visible = false
-		return
-	end
-	climbHUD.Visible = true
-
-	local cur = state.currentHoldIndex or 0
-	local total = state.totalMoves or 0
-	local mName = state.mountainName or state.mountainId or "Route"
-	climbHeaderLabel.Text = string.format(
-		"%s  •  Hold %d/%d%s",
-		mName,
-		cur,
-		total,
-		if state.onRestLedge then "  [RESTING]" else ""
-	)
-
-	local stam = state.stamina or 0
-	local maxStam = math.max(1, state.maxStamina or 100)
-	local ratio = math.clamp(stam / maxStam, 0, 1)
-	staminaFill.Size = UDim2.new(ratio, 0, 1, 0)
-	if state.onRestLedge then
-		staminaFill.BackgroundColor3 = Color3.fromRGB(82, 218, 255)
-	elseif ratio < 0.25 then
-		staminaFill.BackgroundColor3 = Color3.fromRGB(244, 92, 86)
-	else
-		staminaFill.BackgroundColor3 = Color3.fromRGB(82, 224, 128)
-	end
-	staminaText.Text = string.format("%d / %d", math.floor(stam + 0.5), math.floor(maxStam + 0.5))
-
-	local flashingRed = os.clock() < mistakeFlashUntil
-	stamCardStroke.Color = if flashingRed then Color3.fromRGB(248, 68, 68) else Color3.fromRGB(84, 108, 140)
-
-	local dirMap = candidateByDir or {}
-	for dir, btn in pairs(dirButtons) do
-		local cand = dirMap[dir]
-		if cand then
-			if cand.reachable then
-				btn.BackgroundColor3 = if cand.isDyno then Color3.fromRGB(238, 138, 42) else Color3.fromRGB(48, 178, 98)
-			else
-				btn.BackgroundColor3 = Color3.fromRGB(98, 92, 84)
-			end
-		else
-			btn.BackgroundColor3 = if flashingRed then Color3.fromRGB(118, 42, 42) else Color3.fromRGB(44, 52, 66)
-		end
-	end
-
-	if flashingRed then
-		targetInfoLabel.Text = "✗ " .. mistakeFlashText .. " (-2 stamina)"
-		targetInfoLabel.TextColor3 = Color3.fromRGB(255, 118, 118)
-	elseif targetInfo and targetInfo.holdId then
-		local dist = targetInfo.distance or 0
-		local dir = targetInfo.direction or "UP"
-		local keyHint = if dir == "LEFT" then "[A / ←]" elseif dir == "RIGHT" then "[D / →]" else "[W / ↑]"
-		targetInfoLabel.TextColor3 = Color3.fromRGB(190, 214, 238)
-		if targetInfo.isDyno then
-			targetInfoLabel.Text = string.format("DYNO %s %.2f studs (%s)", keyHint, dist, if targetInfo.reachable then "In Jump range" else "Out of Jump range")
-		else
-			targetInfoLabel.Text = string.format("Press %s • %.2f studs (%s)", keyHint, dist, if targetInfo.reachable then "Match key!" else "Out of Reach")
-		end
-	else
-		targetInfoLabel.TextColor3 = Color3.fromRGB(190, 214, 238)
-		targetInfoLabel.Text = "Match the exact key prompt on the next hold"
-	end
-end
-
-function UIController.updateTimingRing(visible: boolean, phase: number, perfectRatio: number, isDyno: boolean)
-	timingRingFrame.Visible = visible
-	if not visible then
-		return
-	end
-	local sweetSize = math.clamp(math.floor(46 + perfectRatio * 48), 44, 96)
-	timingSweetRing.Size = UDim2.new(0, sweetSize, 0, sweetSize)
-
-	local ringPx = math.floor(24 + phase * 104)
-	timingMovingRing.Size = UDim2.new(0, ringPx, 0, ringPx)
-	local stroke = timingMovingRing:FindFirstChildOfClass("UIStroke")
-	if stroke then
-		stroke.Color = if isDyno then Color3.fromRGB(255, 166, 56) else Color3.fromRGB(255, 224, 96)
-	end
 end
 
 return UIController
