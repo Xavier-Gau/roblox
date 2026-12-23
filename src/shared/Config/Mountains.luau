@@ -8,11 +8,14 @@ export type Vec3Table = {
 	z: number,
 }
 
+export type SegmentStation = "Reach" | "Technique" | "Endurance" | "Grip" | "Jump"
+
 export type MountainConfig = {
 	id: string,
 	name: string,
 	height: number,
 	moves: number,
+	segmentOrder: {SegmentStation}?,
 	restLedgeEvery: number,
 	gateCR: number,
 	cruxReach: number,
@@ -42,6 +45,21 @@ export type PlannedHold = {
 }
 
 local Mountains = {}
+
+Mountains.DEFAULT_SEGMENTS = {"Reach", "Technique", "Endurance", "Grip", "Jump"} :: {SegmentStation}
+Mountains.TRANSITION_SECONDS = 0.9
+
+-- A move belongs to the segment in which it starts. A fractional boundary
+-- takes effect after the first whole hold that reaches that percentage.
+function Mountains.segmentForMove(move: number, total: number): number
+	assert(total > 0, "A route needs at least one move")
+	return 1 + math.floor(5 * (math.clamp(move, 1, total) - 1) / total)
+end
+
+function Mountains.nextSegment(mountain: MountainConfig, completed: number): (number, string)
+	local index = Mountains.segmentForMove(completed + 1, mountain.moves)
+	return index, (mountain.segmentOrder or Mountains.DEFAULT_SEGMENTS)[index]
+end
 
 Mountains.MAP_SIZE = 1500
 Mountains.START_HOLD_Y = 5.0
@@ -119,6 +137,12 @@ local function distance2D(ax: number, ay: number, bx: number, by: number): numbe
 	return math.sqrt(dx * dx + dy * dy)
 end
 
+function Mountains.getCruxIndices(mountain: MountainConfig): (number, number)
+	local reachMove = math.max(2, math.floor(mountain.moves / 2))
+	local dynoMove = math.max(reachMove + 2, mountain.moves - 2, math.ceil(mountain.moves * 0.8) + 1)
+	return reachMove, dynoMove
+end
+
 -- Generates deterministic wall-local coordinates (localX across face, localY height above base)
 -- for main-line holds (0..moves) plus optional lateral side-holds that never bypass crux gaps.
 function Mountains.generateRoutePlan(mountain: MountainConfig): { PlannedHold }
@@ -126,8 +150,7 @@ function Mountains.generateRoutePlan(mountain: MountainConfig): { PlannedHold }
 	local startY = Mountains.START_HOLD_Y
 	local totalDy = mountain.height - startY
 
-	local reachMove = math.max(2, math.floor(moves / 2))
-	local dynoMove = math.max(reachMove + 2, moves - 2)
+	local reachMove, dynoMove = Mountains.getCruxIndices(mountain)
 
 	local dxReach = 1.6
 	local dyReach = math.sqrt(mountain.cruxReach * mountain.cruxReach - dxReach * dxReach)
@@ -255,12 +278,6 @@ function Mountains.generateRoutePlan(mountain: MountainConfig): { PlannedHold }
 	end
 
 	return holds
-end
-
-function Mountains.getCruxIndices(mountain: MountainConfig): (number, number)
-	local reachMove = math.max(2, math.floor(mountain.moves / 2))
-	local dynoMove = math.max(reachMove + 2, mountain.moves - 2)
-	return reachMove, dynoMove
 end
 
 return Mountains

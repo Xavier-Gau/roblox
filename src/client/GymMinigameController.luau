@@ -48,8 +48,6 @@ local activeSecondaryStat: Stats.StatId? = nil
 local activeStationModel: Model? = nil
 local settings = GymTiers.stationSettings(0)
 local exitBtn: TextButton
-type Burst = {origin: BasePart, target: BasePart, done: (number) -> (), exit: () -> ()}
-local burst: Burst? = nil
 local characterTween: Tween? = nil
 local activeDuration = 45
 local activeTargetScore = 30
@@ -195,7 +193,6 @@ local function restoreCameraAndPrompts()
 end
 
 local function getCharacterRoot(): BasePart?
-	if burst then return nil end
 	local char = localPlayer.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	return if hrp and hrp:IsA("BasePart") then hrp else nil
@@ -372,7 +369,6 @@ local function updateTopHUD(elapsed: number)
 	local priXP, perf, secXP = GymTiers.calculateRoundXP(norm)
 	xpLbl.Text = string.format("+%d / +%d XP (%.2fx)", priXP, secXP, perf)
 
-	if burst then xpLbl.Text = string.format("%d%%", math.min(100, math.floor(norm * 100))) end
 
 	if combo >= 2 then
 		comboLbl.Visible = true
@@ -386,12 +382,7 @@ local function closeMinigame()
 	activeRoundId = nil
 	finishedSent = true
 	clearRoundVisuals()
-	if burst then
-		burst = nil
-		ProximityPromptService.Enabled = true
-	else
-		restoreCameraAndPrompts()
-	end
+	restoreCameraAndPrompts()
 	topBar.Visible = false
 	bottomHint.Visible = false
 	stageFrame.Visible = false
@@ -404,12 +395,6 @@ local function finishRound(leaving: boolean?)
 	finishedSent = true
 	local rId = activeRoundId
 	local finalScore = currentScore
-	if burst then
-		local done = burst.done
-		closeMinigame()
-		done(finalScore)
-		return
-	end
 	if leaving then
 		closeMinigame()
 	else
@@ -459,11 +444,6 @@ local function startCameraFollow(stationModel: Model)
 end
 
 local function getOrderedNodes(stationModel: Model, prefix: string): { BasePart }
-	if burst then
-		if prefix == "ArcDot_" then return {} end
-		if prefix == "Target_" then return {burst.target} end
-		return {burst.origin, burst.target}
-	end
 	local folder = stationModel:FindFirstChild("InteractiveNodes")
 	local list: { BasePart } = {}
 	if not folder then
@@ -1054,7 +1034,7 @@ end
 local function runDynoChargeLaunch(stationModel: Model)
 	local targets = getOrderedNodes(stationModel, "Target_")
 	local dots = getOrderedNodes(stationModel, "ArcDot_")
-	local mountAnchor = if burst then burst.origin else stationModel:FindFirstChild("MountAnchor")
+	local mountAnchor = stationModel:FindFirstChild("MountAnchor")
 	if #targets == 0 or not mountAnchor or not mountAnchor:IsA("BasePart") then
 		return
 	end
@@ -1778,7 +1758,7 @@ local function runTraverseComboPacing(stationModel: Model)
 	end)
 end
 
-local function beginRound(payload: { [string]: any }, mountain: Model?)
+local function beginRound(payload: { [string]: any })
 	clearRoundVisuals()
 	if savedCameraType then restoreCameraAndPrompts() end
 	summaryCard.Visible = false
@@ -1786,7 +1766,7 @@ local function beginRound(payload: { [string]: any }, mountain: Model?)
 	activeRoundId = payload.roundId
 	activeStat = payload.statId
 	activeSecondaryStat = payload.secondaryStatId or (GymTiers.getSecondaryStat(tostring(activeStat)) :: Stats.StatId?)
-	local difficulty = payload.difficulty or GymTiers.difficulty(payload.level)
+	local difficulty = GymTiers.difficulty(payload.level)
 	settings = GymTiers.stationSettings(difficulty)
 	activeDuration = payload.duration or 45
 	activeTargetScore = payload.targetScore or 30
@@ -1798,7 +1778,7 @@ local function beginRound(payload: { [string]: any }, mountain: Model?)
 	local world = Workspace:FindFirstChild("CruxWorld")
 	local gym = world and world:FindFirstChild("ClimbingGym")
 	local station = gym and gym:FindFirstChild("GymStation_" .. tostring(activeStat))
-	activeStationModel = if mountain then mountain elseif station and station:IsA("Model") then station else nil
+	activeStationModel = if station and station:IsA("Model") then station else nil
 
 	local priDef = Stats.DEFINITIONS[activeStat :: Stats.StatId]
 	local secDef = if activeSecondaryStat then Stats.DEFINITIONS[activeSecondaryStat] else nil
@@ -1808,15 +1788,14 @@ local function beginRound(payload: { [string]: any }, mountain: Model?)
 		if priDef then priDef.displayName else tostring(activeStat),
 		if secDef then secDef.displayName else "?"
 	)
-	dualTagLbl.Text = if burst then "Complete the hold challenge" else string.format("Lv %d  •  %s", payload.level, dualTagLbl.Text)
-	exitBtn.Text = if burst then "Exit Climb" else "Leave Training"
+	dualTagLbl.Text = string.format("Lv %d  •  %s", payload.level, dualTagLbl.Text)
 	topBar.Visible = true
 	bottomHint.Visible = true
 	stageFrame.Visible = true
 	ProximityPromptService.Enabled = false
 
 	if activeStationModel then
-		if not burst then startCameraFollow(activeStationModel) end
+		startCameraFollow(activeStationModel)
 		if activeStat == "Technique" then
 			runSlabSekai(activeStationModel)
 		elseif activeStat == "Reach" then
@@ -1835,23 +1814,13 @@ local function beginRound(payload: { [string]: any }, mountain: Model?)
 		while activeRoundId == rId and not finishedSent do
 			local elapsed = os.clock() - startTime
 			updateTopHUD(elapsed)
-			if elapsed >= activeDuration or (burst and currentScore >= activeTargetScore) then
+			if elapsed >= activeDuration then
 				finishRound()
 				break
 			end
 			task.wait(0.08)
 		end
 	end)
-end
-
-function GymMinigameController.stopBurst()
-	if burst then closeMinigame() end
-end
-
-function GymMinigameController.startBurst(payload, mountain: Model, context: Burst)
-	GymMinigameController.stopBurst()
-	burst = context
-	beginRound(payload, mountain)
 end
 
 function GymMinigameController.init()
@@ -1905,11 +1874,7 @@ function GymMinigameController.init()
 	exitBtn.Parent = topBar
 	local function leave()
 		if not activeRoundId or finishedSent then return end
-		if burst then
-			burst.exit()
-		else
-			finishRound(true)
-		end
+		finishRound(true)
 	end
 	exitBtn.Activated:Connect(leave)
 	UserInputService.InputBegan:Connect(function(input)
