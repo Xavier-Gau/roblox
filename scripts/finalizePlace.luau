@@ -46,6 +46,21 @@ for _, childName in ipairs(requiredWorldChildren) do
 	assert(cruxWorld:FindFirstChild(childName), "Missing CruxWorld child: " .. childName)
 end
 
+local lighting = dm:GetService("Lighting")
+lighting.Technology = roblox.Enum.Technology.Future
+assert(lighting:FindFirstChild("GymBloom"), "Missing Lighting.GymBloom")
+assert(lighting:FindFirstChild("GymColorGrading"), "Missing Lighting.GymColorGrading")
+
+local gymModel = cruxWorld:FindFirstChild("ClimbingGym")
+for _, statName in ipairs({ "Reach", "Jump", "Grip", "Technique", "Endurance" }) do
+	local st = gymModel:FindFirstChild("GymStation_" .. statName)
+	assert(st, "Missing GymStation_" .. statName)
+	assert(st:FindFirstChild("CameraAnchor"), "Missing CameraAnchor on " .. statName)
+	assert(st:FindFirstChild("MountAnchor"), "Missing MountAnchor on " .. statName)
+	assert(st:FindFirstChild("DismountAnchor"), "Missing DismountAnchor on " .. statName)
+	assert(st:FindFirstChild("InteractiveNodes"), "Missing InteractiveNodes on " .. statName)
+end
+
 local worldDescCount = #cruxWorld:GetDescendants()
 assert(worldDescCount > 300, string.format("CruxWorld descendant count too small: %d", worldDescCount))
 

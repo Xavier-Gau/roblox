@@ -39,6 +39,7 @@ addModule("Stats", "src/shared/Config/Stats.luau", configFolder)
 addModule("Mountains", "src/shared/Config/Mountains.luau", configFolder)
 addModule("Gear", "src/shared/Config/Gear.luau", configFolder)
 addModule("GymTiers", "src/shared/Config/GymTiers.luau", configFolder)
+addModule("GymBuilder", "src/shared/GymBuilder.luau", sharedFolder)
 local wallGenModule = addModule("WallGenerator", "src/shared/WallGenerator.luau", sharedFolder)
 
 local moduleCache: { [any]: any } = {}
@@ -60,6 +61,11 @@ local function loadRbxModule(inst: any): any
 		Enum = roblox.Enum,
 		BrickColor = roblox.BrickColor,
 		Font = roblox.Font,
+		NumberRange = roblox.NumberRange,
+		NumberSequence = roblox.NumberSequence,
+		NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
+		ColorSequence = roblox.ColorSequence,
+		ColorSequenceKeypoint = roblox.ColorSequenceKeypoint,
 		require = function(target: any)
 			return loadRbxModule(target)
 		end,

@@ -17,7 +17,7 @@ type ActiveRound = {
 	startedAt: number,
 }
 
-local MAX_STATION_DISTANCE = 22
+local MAX_STATION_DISTANCE = 28
 local STATION_TARGET_SCORES = {
 	Reach = 28,
 	Jump = 12,
@@ -32,6 +32,7 @@ local DataService: any = nil
 local StatService: any = nil
 local EconomyService: any = nil
 local World: any = nil
+local ClimbService: any = nil
 
 local activeRounds: { [Player]: ActiveRound } = {}
 local insideGymCache: { [Player]: boolean } = {}
@@ -129,11 +130,55 @@ function GymService.handleBuyTicket(player: Player, durationMinutes: any)
 	DataService.sendState(player)
 end
 
+local function mountPlayerOnStation(player: Player, station: any)
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hrp and hrp:IsA("BasePart") then
+		hrp.Anchored = true
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		if station.mountCFrame then
+			hrp.CFrame = station.mountCFrame
+		end
+	end
+	if hum then
+		hum.AutoRotate = false
+		hum.WalkSpeed = 0
+		hum.PlatformStand = true
+	end
+end
+
+local function dismountPlayer(player: Player, statId: Stats.StatId?)
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local station = if statId then World.gymStations[statId] else nil
+	if hrp and hrp:IsA("BasePart") then
+		hrp.Anchored = false
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		if station and station.dismountCFrame then
+			hrp.CFrame = station.dismountCFrame
+		end
+	end
+	if hum then
+		hum.AutoRotate = true
+		hum.WalkSpeed = 16
+		hum.PlatformStand = false
+	end
+end
+
 local function handleStartRound(player: Player, statId: any)
 	if not Stats.isValidStatId(statId) then
 		return
 	end
 	local typedStat = statId :: Stats.StatId
+
+	if ClimbService and ClimbService.getSession and ClimbService.getSession(player) then
+		DataService.sendToast(player, "Busy Climbing", "Drop off the mountain before starting a Gym station.", "warning")
+		return
+	end
 
 	if activeRounds[player] then
 		DataService.sendToast(player, "Training Busy", "Finish your current Gym round first.", "warning")
@@ -181,6 +226,8 @@ local function handleStartRound(player: Player, statId: any)
 		startedAt = os.clock(),
 	}
 
+	mountPlayerOnStation(player, station)
+
 	gymRoundEvent:FireClient(player, "Started", {
 		roundId = roundId,
 		statId = typedStat,
@@ -200,7 +247,9 @@ local function handleFinishRound(player: Player, payload: any)
 	end
 
 	local elapsed = os.clock() - round.startedAt
+	local statId = round.statId
 	activeRounds[player] = nil
+	dismountPlayer(player, statId)
 
 	-- Server-side duration sanity check (45s nominal round)
 	if elapsed < GymTiers.MIN_SERVER_ROUND_SECONDS or elapsed > GymTiers.MAX_SERVER_ROUND_SECONDS then
@@ -214,38 +263,42 @@ local function handleFinishRound(player: Player, payload: any)
 		rawScore = 0
 	end
 
-	local target = STATION_TARGET_SCORES[round.statId] or 20
+	local target = STATION_TARGET_SCORES[statId] or 20
 	local normalized = math.clamp(rawScore / target, 0, 1)
 	local xpAwarded, performance = GymTiers.calculateRoundXP(normalized)
 
-	local def = Stats.DEFINITIONS[round.statId]
+	local def = Stats.DEFINITIONS[statId]
 	DataService.sendToast(
 		player,
 		def.stationName .. " Complete!",
 		string.format("+%d %s XP (%.2fx performance)", xpAwarded, def.displayName, performance),
 		"success"
 	)
-	StatService.addXP(player, round.statId, xpAwarded)
+	StatService.addXP(player, statId, xpAwarded)
 	gymRoundEvent:FireClient(player, "Ended", {
 		accepted = true,
-		statId = round.statId,
+		statId = statId,
 		xpAwarded = xpAwarded,
 		performance = performance,
 	})
 end
 
 local function handleCancelRound(player: Player)
-	if activeRounds[player] then
+	local round = activeRounds[player]
+	if round then
+		local statId = round.statId
 		activeRounds[player] = nil
+		dismountPlayer(player, statId)
 		gymRoundEvent:FireClient(player, "Ended", { accepted = false, cancelled = true })
 	end
 end
 
-function GymService.init(dataService: any, statService: any, economyService: any, worldRegistry: any)
+function GymService.init(dataService: any, statService: any, economyService: any, worldRegistry: any, climbService: any?)
 	DataService = dataService
 	StatService = statService
 	EconomyService = economyService
 	World = worldRegistry
+	ClimbService = climbService
 
 	gymRoundEvent = Remotes.getEvent("GymRoundAction")
 	uiModalEvent = Remotes.getEvent("UIModalTrigger")
@@ -275,6 +328,21 @@ function GymService.init(dataService: any, statService: any, economyService: any
 			handleStartRound(player, statId)
 		end)
 	end
+
+	local function hookPlayer(player: Player)
+		player.CharacterRemoving:Connect(function()
+			local round = activeRounds[player]
+			if round then
+				activeRounds[player] = nil
+				gymRoundEvent:FireClient(player, "Ended", { accepted = false, cancelled = true })
+			end
+		end)
+	end
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		hookPlayer(player)
+	end
+	Players.PlayerAdded:Connect(hookPlayer)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		activeRounds[player] = nil

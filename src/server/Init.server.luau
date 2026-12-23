@@ -21,7 +21,7 @@ DataService.init()
 StatService.init(DataService)
 EconomyService.init(DataService)
 ClimbService.init(DataService, StatService, EconomyService, world)
-GymService.init(DataService, StatService, EconomyService, world)
+GymService.init(DataService, StatService, EconomyService, world, ClimbService)
 YardService.init(DataService, StatService, EconomyService, world)
 
 -- Merge live runtime states into every StateUpdated / GetInitialState snapshot

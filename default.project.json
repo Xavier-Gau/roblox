@@ -75,14 +75,34 @@
     "Lighting": {
       "$className": "Lighting",
       "$properties": {
-        "Brightness": 2.4,
+        "Brightness": 2.1,
         "ClockTime": 14.0,
+        "ExposureCompensation": 0.12,
+        "ShadowSoftness": 0.2,
         "GlobalShadows": true,
-        "Ambient": [0.518, 0.557, 0.620],
-        "OutdoorAmbient": [0.580, 0.635, 0.706],
+        "Ambient": [0.42, 0.45, 0.50],
+        "OutdoorAmbient": [0.48, 0.52, 0.58],
         "FogColor": [0.737, 0.831, 0.925],
         "FogStart": 450,
         "FogEnd": 1900
+      },
+      "GymBloom": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Enabled": true,
+          "Intensity": 0.36,
+          "Size": 22,
+          "Threshold": 1.15
+        }
+      },
+      "GymColorGrading": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Enabled": true,
+          "Contrast": 0.08,
+          "Saturation": 0.06,
+          "Brightness": 0.02
+        }
       }
     }
   }

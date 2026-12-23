@@ -8,6 +8,7 @@ local Config = script.Parent:WaitForChild("Config")
 local Stats = require(Config:WaitForChild("Stats"))
 local Mountains = require(Config:WaitForChild("Mountains"))
 local Gear = require(Config:WaitForChild("Gear"))
+local GymBuilder = require(script.Parent:WaitForChild("GymBuilder"))
 
 export type HoldEntry = {
 	holdId: string,
@@ -46,6 +47,8 @@ export type StationEntry = {
 	position: Vector3,
 	prompt: ProximityPrompt,
 	model: Model,
+	mountCFrame: CFrame?,
+	dismountCFrame: CFrame?,
 }
 
 export type WorldRegistry = {
@@ -423,226 +426,8 @@ local function buildSummitBoard(root: Folder): Model
 	return board
 end
 
-local function buildGym(root: Folder): (CFrame, Vector3, BasePart, { [Stats.StatId]: StationEntry }, ProximityPrompt)
-	local gym = Instance.new("Model")
-	gym.Name = "ClimbingGym"
-	gym.Parent = root
-
-	local center = Vector3.new(-95, 0, 10)
-	local width = 76
-	local depth = 64
-	local height = 26
-	-- Front entrance faces East (+X toward Basecamp)
-	local gymCF = CFrame.lookAt(center, Vector3.new(0, 0, 10))
-
-	-- Floor slab
-	makePart({
-		Name = "GymFloor",
-		Size = Vector3.new(width, 0.8, depth),
-		CFrame = gymCF * CFrame.new(0, 0.4, 0),
-		Color = Color3.fromRGB(58, 66, 82),
-		Material = Enum.Material.SmoothPlastic,
-	}, gym)
-
-	-- Walls (front wall has wide open entrance)
-	local wallColor = Color3.fromRGB(224, 220, 212)
-	local trimColor = Color3.fromRGB(38, 92, 146)
-	-- Back wall (+Z in gymCF)
-	makePart({
-		Name = "BackWall",
-		Size = Vector3.new(width, height, 2),
-		CFrame = gymCF * CFrame.new(0, height * 0.5, depth * 0.5),
-		Color = wallColor,
-		Material = Enum.Material.Concrete,
-	}, gym)
-	-- Left wall (-X)
-	makePart({
-		Name = "LeftWall",
-		Size = Vector3.new(2, height, depth),
-		CFrame = gymCF * CFrame.new(-width * 0.5, height * 0.5, 0),
-		Color = wallColor,
-		Material = Enum.Material.Concrete,
-	}, gym)
-	-- Right wall (+X)
-	makePart({
-		Name = "RightWall",
-		Size = Vector3.new(2, height, depth),
-		CFrame = gymCF * CFrame.new(width * 0.5, height * 0.5, 0),
-		Color = wallColor,
-		Material = Enum.Material.Concrete,
-	}, gym)
-	-- Front wall split for 20-stud open entrance (-Z faces Basecamp)
-	makePart({
-		Name = "FrontWallLeft",
-		Size = Vector3.new(28, height, 2),
-		CFrame = gymCF * CFrame.new(-24, height * 0.5, -depth * 0.5),
-		Color = wallColor,
-		Material = Enum.Material.Concrete,
-	}, gym)
-	makePart({
-		Name = "FrontWallRight",
-		Size = Vector3.new(28, height, 2),
-		CFrame = gymCF * CFrame.new(24, height * 0.5, -depth * 0.5),
-		Color = wallColor,
-		Material = Enum.Material.Concrete,
-	}, gym)
-	-- Header above entrance
-	local header = makePart({
-		Name = "GymHeader",
-		Size = Vector3.new(24, 9, 2.4),
-		CFrame = gymCF * CFrame.new(0, height - 4.5, -depth * 0.5),
-		Color = trimColor,
-		Material = Enum.Material.SmoothPlastic,
-	}, gym)
-	local headerGui = Instance.new("SurfaceGui")
-	headerGui.Face = Enum.NormalId.Front
-	headerGui.Parent = header
-	makeLabel(headerGui, "CRUX CLIMBING GYM", UDim2.new(0.95, 0, 0.52, 0), UDim2.new(0.025, 0, 0.14, 0), Color3.fromRGB(255, 255, 255), true)
-	makeLabel(headerGui, "FIRST 3 SESSIONS FREE", UDim2.new(0.95, 0, 0.28, 0), UDim2.new(0.025, 0, 0.66, 0), Color3.fromRGB(130, 240, 178), true)
-
-	-- Skylight roof strips
-	makePart({
-		Name = "RoofLeft",
-		Size = Vector3.new(width * 0.34, 1.5, depth + 2),
-		CFrame = gymCF * CFrame.new(-width * 0.33, height + 0.5, 0),
-		Color = trimColor,
-		Material = Enum.Material.Metal,
-	}, gym)
-	makePart({
-		Name = "RoofRight",
-		Size = Vector3.new(width * 0.34, 1.5, depth + 2),
-		CFrame = gymCF * CFrame.new(width * 0.33, height + 0.5, 0),
-		Color = trimColor,
-		Material = Enum.Material.Metal,
-	}, gym)
-	makePart({
-		Name = "RoofSkylight",
-		Size = Vector3.new(width * 0.34, 0.6, depth),
-		CFrame = gymCF * CFrame.new(0, height + 0.5, 0),
-		Color = Color3.fromRGB(185, 224, 255),
-		Material = Enum.Material.Glass,
-		Transparency = 0.62,
-		CanCollide = false,
-	}, gym)
-
-	-- Invisible interior zone used by GymService to count down tickets ONLY inside the gym
-	local zoneSize = Vector3.new(width - 4, height + 2, depth - 4)
-	local zoneCF = gymCF * CFrame.new(0, height * 0.5, 0)
-	local zonePart = makePart({
-		Name = "GymInteriorZone",
-		Size = zoneSize,
-		CFrame = zoneCF,
-		Transparency = 1,
-		CanCollide = false,
-		CanQuery = false,
-		CanTouch = false,
-	}, gym)
-
-	-- Ticket Desk right beside the entrance
-	local deskPart = makePart({
-		Name = "TicketDesk",
-		Size = Vector3.new(10, 4.2, 4.2),
-		CFrame = gymCF * CFrame.new(16, 2.5, -20),
-		Color = Color3.fromRGB(44, 62, 88),
-		Material = Enum.Material.WoodPlanks,
-	}, gym)
-	makePart({
-		Name = "TicketDeskTop",
-		Size = Vector3.new(10.6, 0.5, 4.8),
-		CFrame = gymCF * CFrame.new(16, 4.8, -20),
-		Color = Color3.fromRGB(238, 194, 86),
-		Material = Enum.Material.SmoothPlastic,
-	}, gym)
-	makeBillboard(deskPart, "TICKET DESK", "Welcome Pass / Passes", Color3.fromRGB(255, 206, 86), 4.8)
-	local ticketPrompt = makePrompt(deskPart, "Open Ticket Desk", "Gym Passes", 14)
-
-	-- 5 Gym Training Stations along perimeter interior walls
-	local stationSpecs: { { stat: Stats.StatId, pos: Vector3, size: Vector3, rotY: number } } = {
-		{ stat = "Reach", pos = Vector3.new(-28, 8, -8), size = Vector3.new(3, 15, 14), rotY = math.pi * 0.5 },
-		{ stat = "Jump", pos = Vector3.new(-28, 5, 14), size = Vector3.new(10, 1.8, 12), rotY = math.pi * 0.5 },
-		{ stat = "Grip", pos = Vector3.new(-10, 8, 25), size = Vector3.new(12, 13, 3), rotY = 0 },
-		{ stat = "Technique", pos = Vector3.new(14, 8, 25), size = Vector3.new(14, 15, 3), rotY = 0 },
-		{ stat = "Endurance", pos = Vector3.new(29, 7, 4), size = Vector3.new(3, 12, 22), rotY = -math.pi * 0.5 },
-	}
-
-	local stations: { [Stats.StatId]: StationEntry } = {}
-	for _, spec in ipairs(stationSpecs) do
-		local def = Stats.DEFINITIONS[spec.stat]
-		local sModel = Instance.new("Model")
-		sModel.Name = "GymStation_" .. spec.stat
-		sModel.Parent = gym
-
-		local accent = rgb(def.color)
-		local matCF = gymCF * CFrame.new(spec.pos.X, 1.1, spec.pos.Z)
-		local basePad = makePart({
-			Name = "StationPad",
-			Size = Vector3.new(spec.size.X + 2.5, 0.6, spec.size.Z + 2.5),
-			CFrame = matCF,
-			Color = Color3.fromRGB(36, 44, 58),
-			Material = Enum.Material.Fabric,
-		}, sModel)
-		basePad:SetAttribute("StationType", "Gym")
-		basePad:SetAttribute("StatId", spec.stat)
-
-		local app = makePart({
-			Name = "Apparatus",
-			Size = spec.size,
-			CFrame = gymCF * CFrame.new(spec.pos.X, spec.pos.Y, spec.pos.Z),
-			Color = accent,
-			Material = Enum.Material.SmoothPlastic,
-		}, sModel)
-
-		-- Decorative rungs/holds on each apparatus
-		for r = 1, 5 do
-			local off = (r - 3) * 2.0
-			if spec.stat == "Reach" or spec.stat == "Grip" then
-				makePart({
-					Name = "Rung_" .. tostring(r),
-					Size = Vector3.new(if spec.stat == "Grip" then 8 else 1.2, 0.6, if spec.stat == "Grip" then 1.2 else 8),
-					CFrame = gymCF * CFrame.new(spec.pos.X + (if spec.stat == "Reach" then 1.8 else 0), 3.5 + r * 2.2, spec.pos.Z + (if spec.stat == "Grip" then -1.8 else 0)),
-					Color = Color3.fromRGB(248, 240, 224),
-					Material = Enum.Material.Wood,
-				}, sModel)
-			elseif spec.stat == "Endurance" then
-				makePart({
-					Name = "TraverseHold_" .. tostring(r),
-					Size = Vector3.new(1.2, 1.2, 1.4),
-					CFrame = gymCF * CFrame.new(spec.pos.X - 1.9, 6 + (r % 2) * 2.2, spec.pos.Z + off * 1.6),
-					Color = Color3.fromRGB(255, 224, 92),
-					Material = Enum.Material.SmoothPlastic,
-				}, sModel)
-			elseif spec.stat == "Technique" then
-				makePart({
-					Name = "SlabHold_" .. tostring(r),
-					Size = Vector3.new(1.3, 0.9, 1.2),
-					CFrame = gymCF * CFrame.new(spec.pos.X + off, 4.5 + r * 2.0, spec.pos.Z - 1.8),
-					Color = Color3.fromRGB(255, 255, 255),
-					Material = Enum.Material.SmoothPlastic,
-				}, sModel)
-			elseif spec.stat == "Jump" then
-				makePart({
-					Name = "DynoPad_" .. tostring(r),
-					Size = Vector3.new(3.2, 1.2 + r * 0.6, 3.2),
-					CFrame = gymCF * CFrame.new(spec.pos.X + (r - 3) * 1.5, 2.0 + r * 0.4, spec.pos.Z + (r % 2) * 2.5 - 1.25),
-					Color = Color3.fromRGB(255, 232, 160),
-					Material = Enum.Material.Fabric,
-				}, sModel)
-			end
-		end
-
-		makeBillboard(app, def.stationName, "+" .. def.displayName .. " (45s)", accent, spec.size.Y * 0.5 + 3.2)
-		local prompt = makePrompt(basePad, "Train " .. def.displayName, def.stationName, 14)
-
-		stations[spec.stat] = {
-			statId = spec.stat,
-			name = def.stationName,
-			position = basePad.CFrame.Position,
-			prompt = prompt,
-			model = sModel,
-		}
-	end
-
-	return zoneCF, zoneSize, zonePart, stations, ticketPrompt
+local function buildGym(root: Folder): GymBuilder.GymBuildResult
+	return GymBuilder.build(root)
 end
 
 local function buildYard(root: Folder): (Vector3, number, { [Stats.StatId]: StationEntry }, ProximityPrompt)
@@ -1135,7 +920,7 @@ function WallGenerator.buildWorld(): WorldRegistry
 
 	local _, spawnCF = buildBasecampPlaza(root)
 	local summitBoard = buildSummitBoard(root)
-	local gymCF, gymSize, gymZone, gymStations, ticketPrompt = buildGym(root)
+	local gymResult = buildGym(root)
 	local yardCenter, yardRadius, yardStations, yardCheckInPrompt = buildYard(root)
 	local gearShopPos, gearShopPrompt = buildGearShop(root)
 
@@ -1143,7 +928,7 @@ function WallGenerator.buildWorld(): WorldRegistry
 	trailsFolder.Name = "Trails"
 	trailsFolder.Parent = root
 	local trailColor = Color3.fromRGB(158, 138, 108)
-	makeTrail(Vector3.new(0, 0, 10), Vector3.new(-62, 0, 10), 10, trailColor, trailsFolder)
+	makeTrail(Vector3.new(0, 0, 10), gymResult.entranceWorldPos + Vector3.new(10, 0, 0), 12, trailColor, trailsFolder)
 	makeTrail(Vector3.new(0, 0, 10), Vector3.new(58, 0, -15), 10, trailColor, trailsFolder)
 	makeTrail(Vector3.new(0, 0, 10), Vector3.new(72, 0, 56), 9, trailColor, trailsFolder)
 
@@ -1160,11 +945,11 @@ function WallGenerator.buildWorld(): WorldRegistry
 		root = root,
 		mountains = mountains,
 		mountainOrder = mountainOrder,
-		gymInteriorCFrame = gymCF,
-		gymInteriorSize = gymSize,
-		gymInteriorZone = gymZone,
-		gymStations = gymStations,
-		ticketDeskPrompt = ticketPrompt,
+		gymInteriorCFrame = gymResult.gymInteriorCFrame,
+		gymInteriorSize = gymResult.gymInteriorSize,
+		gymInteriorZone = gymResult.gymInteriorZone,
+		gymStations = gymResult.gymStations,
+		ticketDeskPrompt = gymResult.ticketDeskPrompt,
 		yardCenter = yardCenter,
 		yardRadius = yardRadius,
 		yardStations = yardStations,
