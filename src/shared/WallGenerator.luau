@@ -82,8 +82,13 @@ local function makePart(props: { [string]: any }, parent: Instance): Part
 	part.Anchored = true
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
+	if props.Position ~= nil and props.CFrame == nil then
+		part.CFrame = CFrame.new(props.Position)
+	end
 	for k, v in pairs(props) do
-		(part :: any)[k] = v
+		if k ~= "Position" then
+			(part :: any)[k] = v
+		end
 	end
 	part.Parent = parent
 	return part
@@ -97,7 +102,7 @@ local function makeLabel(parent: Instance, text: string, size: UDim2, pos: UDim2
 	lbl.Text = text
 	lbl.TextColor3 = color
 	lbl.TextScaled = true
-	lbl.Font = if bold then Enum.Font.GothamBold else Enum.Font.GothamMedium
+	lbl.FontFace = Font.fromEnum(if bold then Enum.Font.GothamBold else Enum.Font.GothamMedium)
 	lbl.Parent = parent
 	return lbl
 end
@@ -259,6 +264,10 @@ local function buildBasecampPlaza(root: Folder): (Model, CFrame)
 	sg.Face = Enum.NormalId.Front
 	sg.Parent = banner
 	makeLabel(sg, "CRUX BASECAMP", UDim2.new(1, 0, 0.72, 0), UDim2.new(0, 0, 0.14, 0), Color3.fromRGB(255, 208, 86), true)
+	local sgBack = Instance.new("SurfaceGui")
+	sgBack.Face = Enum.NormalId.Back
+	sgBack.Parent = banner
+	makeLabel(sgBack, "CRUX BASECAMP", UDim2.new(1, 0, 0.72, 0), UDim2.new(0, 0, 0.14, 0), Color3.fromRGB(255, 208, 86), true)
 
 	-- Lantern posts around plaza corners
 	local lanternOffsets = {
@@ -627,7 +636,7 @@ local function buildGym(root: Folder): (CFrame, Vector3, BasePart, { [Stats.Stat
 		stations[spec.stat] = {
 			statId = spec.stat,
 			name = def.stationName,
-			position = basePad.Position,
+			position = basePad.CFrame.Position,
 			prompt = prompt,
 			model = sModel,
 		}
@@ -723,7 +732,7 @@ local function buildYard(root: Folder): (Vector3, number, { [Stats.StatId]: Stat
 		stations[statId] = {
 			statId = statId,
 			name = "Yard " .. def.displayName,
-			position = pad.Position,
+			position = pad.CFrame.Position,
 			prompt = prompt,
 			model = sModel,
 		}
@@ -816,7 +825,7 @@ local function buildGearShop(root: Folder): (Vector3, ProximityPrompt)
 	}, shop)
 	local shopPrompt = makePrompt(counter, "Open Gear Shop", "Buy Climbing Gear", 14)
 
-	return counter.Position, shopPrompt
+	return counter.CFrame.Position, shopPrompt
 end
 
 local function buildMountain(root: Folder, config: Mountains.MountainConfig): MountainWorld
@@ -1107,7 +1116,7 @@ local function buildMountain(root: Folder, config: Mountains.MountainConfig): Mo
 		summitTrigger = summitTrigger,
 		summitStandCFrame = summitStandCF,
 		baseDropCFrame = baseDropCF,
-		baseCenter = baseMat.Position,
+		baseCenter = baseMat.CFrame.Position,
 		routeCardPrompt = routeCardPrompt,
 		startPrompt = startPrompt,
 		descendPrompt = descendPrompt,
