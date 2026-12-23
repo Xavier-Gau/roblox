@@ -196,7 +196,7 @@ function DataService.saveProfile(player: Player): boolean
 	end)
 
 	if ok then
-		dirtyFlags[player] = false
+		if profiles[player] == profile then dirtyFlags[player] = false end
 		return true
 	end
 	warn(string.format("[DataService] DataStore save failed for %s: %s", player.Name, tostring(err)))
@@ -223,6 +223,11 @@ end
 
 function DataService.getProfile(player: Player): PlayerProfile?
 	return profiles[player]
+end
+
+function DataService.resetProfile(player: Player)
+	profiles[player] = createDefaultProfile()
+	dirtyFlags[player] = true
 end
 
 function DataService.markDirty(player: Player)

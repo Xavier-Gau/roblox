@@ -23,7 +23,9 @@ Playable **Lean Launch MVP** of **CRUX: Climbing Gym & Mountains**, built with [
   - **Endurance** (`Traverse Wall`): `4 + 0.15 * L` stamina/sec recovery on rest ledges
   - **XP Curve:** `XP(L -> L+1) = floor(50 * 1.10^(L-1))` (geometric cumulative milestones: L10 = `679`, L20 = `2,558`, L30 = `7,432`, L40 = `20,072`)
 - **Climbing Mechanics (Strict Input):** Server-authoritative hold-to-hold climbing (`ClimbService` + `ClimbController` + `InputValidator`) with floating 3D keycap prompts (`[A / ←]`, `[W / ↑]`, `[D / →]`), strict `KeyCode` & mobile directional button validation (wrong keys buzz, flash red, reset combo, and cost stamina without advancing), Reach grey-out coloring, direct hold tap/click, animated Timing Ring, rest-ledge recovery, safe slips, and first-clear/repeat rewards.
+- **Mountain challenges:** Select a reachable hold to start a short Campus, Slab, or Traverse challenge. Dyno gaps use charge-and-release. Pebble Hill is Easy, Granite Ridge is Medium, and Pine Crag is Hard. Use **Exit Climb** or Backspace to return to the base pad.
 - **Gym (`GymService` + `GymMinigameController`) — Dual-Stat Training (100% Primary + 50% Secondary XP):**
+  - Each station uses its primary stat level (1–40) to set the difficulty shown on the HUD. **Leave Training**, Backspace, or X returns you to the mat. Leaving before 10 seconds earns zero XP. After that, both XP awards scale with elapsed time and performance.
   - Ticket pricing: `10 min = 100 + 6 * CR`, `30 min = 2.5×`, `60 min = 4×` (first 3 sessions free via **Welcome Pass**). Timer only counts down inside the Gym.
   - **5 Distinct 45-Second Minigames** (scaled by performance `0.6–1.5`):
     - **Slab Route (`+Technique` & `+Endurance`):** Project Sekai-style 4-lane rhythm highway (`D/F/J/K` or Arrows + 4 mobile tap zones).
@@ -34,6 +36,10 @@ Playable **Lean Launch MVP** of **CRUX: Climbing Gym & Mountains**, built with [
 - **AFK Yard (`YardService`):** Free outdoor training for 1 stat at a time (`5 XP/min + 2 coins/min`), capped at `90 min/day` (resets `00:00 UTC`), with a **Rest Set** check-in every 4 minutes (pauses credit instead of kicking).
 - **Gear Shop (`Gear.luau` + `EconomyService`):** 5 generic slots (`Chalk Bag`, `Climbing Shoes`, `Harness`, `Dyno Boots`, `Reach Gloves`) × 4 tiers (`+2 / +4 / +6 / +8` effective levels at `1,500 / 6,000 / 20,000 / 60,000` coins).
 - **Persistence (`DataService`):** Saves stats, XP, coins, first-clear flags, owned gear, Welcome Pass count, remaining gym ticket time, and daily Yard timer via `DataStoreService` with an automatic Studio/offline in-memory fallback.
+
+## Developer testing panel
+
+In Studio, open **[DEV]** with the button, F9, or Backquote. Live access requires an entry such as `[123456] = true` in the server-only `DEV_USER_IDS` table in `src/server/DevAccess.luau`. Actions affect the requesting player. Custom coins add the entered amount, and Reset Data restores the default profile.
 
 ## Project Layout
 ```
@@ -72,6 +78,7 @@ tests/
 ```bash
 # Run unit tests
 luau tests/runTests.luau
+lune run tests/devRemote.luau
 
 # Compile playable Roblox place file
 rojo build -o CRUX.rbxl

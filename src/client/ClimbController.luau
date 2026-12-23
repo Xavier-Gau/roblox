@@ -24,6 +24,8 @@ local DISTANCE_EPSILON = 0.03
 local RING_CYCLE_SECONDS = 1.0
 local SWEET_PHASE = 0.38
 
+local Gym = require(script.Parent:WaitForChild("GymMinigameController"))
+local playingBurst = false
 local ClimbController = {}
 
 local UIController: any = nil
@@ -92,7 +94,7 @@ local function getRequiredText(): string
 end
 
 local function triggerMistake(customReason: string?)
-	if not climbState.active then
+	if not climbState.active or playingBurst then
 		return
 	end
 	climbCombo = 0
@@ -105,7 +107,7 @@ local function triggerMistake(customReason: string?)
 end
 
 local function grabCandidate(cand: CandidateHold)
-	if not climbState.active then
+	if not climbState.active or playingBurst then
 		return
 	end
 	if not cand.reachable then
@@ -115,14 +117,11 @@ local function grabCandidate(cand: CandidateHold)
 		UIController.flashClimbMistake(string.format("OUT OF RANGE (train %s)", statNeed))
 		return
 	end
-	climbRequestEvent:FireServer("GrabHold", {
-		holdId = cand.holdId,
-		timingError = getTimingError(),
-	})
+	climbRequestEvent:FireServer("BeginHold", {holdId = cand.holdId, timingError = getTimingError()})
 end
 
 local function onDirectionalInput(pressedDir: string)
-	if not climbState.active then
+	if not climbState.active or playingBurst then
 		return
 	end
 	local status, matchedDir = InputValidator.validateDirectionToken(pressedDir, candidateByDir)
@@ -199,6 +198,7 @@ local function hookHoldClickDetectors()
 							if type(mId) ~= "string" or type(hId) ~= "string" then
 								return
 							end
+							if playingBurst then return end
 							if climbState.active and climbState.mountainId == mId then
 								-- Strictly require clicking a valid next-step candidate hold
 								for _, cand in pairs(candidateByDir) do
@@ -408,6 +408,29 @@ function ClimbController.init(uiController: any)
 	climbStateEvent.OnClientEvent:Connect(function(state: { [string]: any })
 		local wasActive = climbState.active == true
 		climbState = state
+		if not state.active or state.slipped or state.moved then
+			Gym.stopBurst()
+			playingBurst = false
+		end
+		if state.burst then
+			local challenge = state.burst
+			local holds = getHoldMap(state.mountainId)
+			local target = holds[challenge.holdId]
+			local origin = holds[state.currentHoldId]
+			local mountain = target and target:FindFirstAncestorOfClass("Model")
+			if origin and target and mountain then
+				playingBurst = true
+				Gym.startBurst(challenge, mountain, {
+					origin = origin, target = target, exit = dropOff,
+					done = function(score)
+						playingBurst = false
+						climbRequestEvent:FireServer("FinishHold", {
+							id = challenge.id, holdId = challenge.holdId, score = score,
+						})
+					end,
+				})
+			end
+		end
 
 		if state.moved then
 			climbCombo += 1
@@ -439,7 +462,7 @@ function ClimbController.init(uiController: any)
 	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject)
-		if not climbState.active then
+		if not climbState.active or playingBurst then
 			return
 		end
 		if UserInputService:GetFocusedTextBox() ~= nil then
@@ -478,6 +501,12 @@ function ClimbController.init(uiController: any)
 		ringPhase -= dt / RING_CYCLE_SECONDS
 		if ringPhase < 0 then
 			ringPhase += 1.0
+		end
+		if playingBurst then
+			if promptBillboard then promptBillboard.Enabled = false end
+			UIController.updateClimbHUD({active = false}, nil, {})
+			UIController.updateTimingRing(false, ringPhase, 0.15, false)
+			return
 		end
 		updateCandidatesAndColors()
 		UIController.updateClimbHUD(climbState, primaryTarget, candidateByDir)

@@ -465,7 +465,7 @@ local function buildClimbHUD()
 		dirButtons[d] = btn
 	end
 
-	dropButton = makeButton(climbHUD, "Drop Off [Bksp]", UDim2.new(0, 128, 0, 32), UDim2.new(1, -148, 1, -206), Color3.fromRGB(122, 54, 54))
+	dropButton = makeButton(climbHUD, "Exit Climb [Bksp]", UDim2.new(0, 128, 0, 32), UDim2.new(1, -148, 1, -206), Color3.fromRGB(122, 54, 54))
 	dropButton.TextSize = 12
 	dropButton.MouseButton1Click:Connect(function()
 		if onDropPressed then

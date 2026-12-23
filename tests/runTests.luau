@@ -291,6 +291,49 @@ assertEq(InputValidator.classifyClimbOffset(1.5, 4.0), "RIGHT", "Offset right cl
 assertEq(InputValidator.classifyClimbOffset(0.1, 4.5), "UP", "Offset center-up classified UP")
 assertEq(InputValidator.classifyClimbOffset(0.0, -1.5), "DOWN", "Offset down classified DOWN")
 
+-- Primary skill, burst tiers, and early-exit boundaries.
+for level = 1, 40 do
+	assertClose(GymTiers.difficulty(level), (level - 1) / 39, 1e-10, "Difficulty at level " .. level)
+end
+local easy = GymTiers.stationSettings(0)
+local hard = GymTiers.stationSettings(1)
+for _, key in ipairs({"slabTravelSeconds", "slabIntervalScale", "circlePixels", "approachTimeScale", "dynoZoneWidth", "gripZoneWidth"}) do
+	assertEq(hard[key] < easy[key] and hard[key] > 0, true, "Hard decreases " .. key)
+end
+for _, key in ipairs({"dynoTargetSpeed", "chargeSpeed", "gripTargetSpeed", "comboLength"}) do
+	assertEq(hard[key] > easy[key], true, "Hard increases " .. key)
+end
+assertEq(GymTiers.difficulty(-5), 0, "Difficulty lower clamp")
+assertEq(GymTiers.difficulty(48), 1, "Difficulty upper clamp")
+for _, case in ipairs({{0, "Easy", 3}, {0.5, "Medium", 5}, {1, "Hard", 6}}) do
+	assertEq(GymTiers.tier(case[1]), case[2], "Tier " .. case[2])
+	assertEq(GymTiers.comboLength(case[1]), case[3], "Traverse length " .. case[2])
+end
+for _, case in ipairs({{9.999, 0, 0}, {10, 10, 5}, {22.5, 23, 11}, {50, 45, 23}}) do
+	local primary, _, secondary = GymTiers.calculateRoundXP(4/9, GymTiers.leaveFraction(case[1]))
+	assertEq(primary, case[2], "Early exit primary at " .. case[1])
+	assertEq(secondary, case[3], "Early exit secondary at " .. case[1])
+end
+
+-- Exercise the same gate used by the server remote with a mutation spy.
+local Access = require("../src/server/DevAccess")
+local ids = {[123] = true}
+local actions = {}
+local calls = 0
+for _, action in ipairs({"Reset", "Ticket", "Refill", "Welcome", "Stat", "AllStats", "AddCoins", "ZeroCoins"}) do
+	actions[action] = function()
+		calls += 1
+		return true
+	end
+	assertEq(Access.dispatch(Access.allowed(false, 456, ids), actions, action, 456, 123, true), false, "Non-dev denied " .. action)
+end
+assertEq(calls, 0, "Denied calls cannot mutate state")
+assertEq(Access.dispatch(Access.allowed(false, 123, ids), actions, "Stat", 123, 1, "Grip"), true, "Live allowlist")
+assertEq(Access.dispatch(Access.allowed(true, 456, ids), actions, "Reset", 456, nil, nil), true, "Studio permits testing")
+assertEq(Access.dispatch(true, actions, {}, 456, nil, nil), false, "Reject malformed action")
+assertEq(Access.dispatch(true, actions, "Unknown", 456, nil, nil), false, "Reject unknown action")
+assertEq(calls, 2, "Only authorized known actions reached handlers")
+
 print(string.format("Results: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error(string.format("%d unit test(s) failed!", failed))

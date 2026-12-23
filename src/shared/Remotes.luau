@@ -14,6 +14,7 @@ local REMOTE_EVENTS = {
 	"GymRoundAction",
 	"YardAction",
 	"BuyGear",
+	"DevAction",
 	"UIModalTrigger",
 }
 

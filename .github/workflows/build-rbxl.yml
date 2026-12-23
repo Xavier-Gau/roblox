@@ -33,7 +33,9 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Run unit tests
-        run: luau tests/runTests.luau
+        run: |
+          luau tests/runTests.luau
+          lune run tests/devRemote.luau
 
       - name: Bake 3D world and build CRUX.rbxl
         run: |
