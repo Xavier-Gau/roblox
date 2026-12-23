@@ -1,17 +1,20 @@
 --!strict
--- Mobile-first climbing controller:
---  * Auto-snaps target reticle from thumbstick / WASD / Arrow direction onto next reachable hold
---  * Greys out holds beyond Reach (or Dyno holds beyond Jump)
---  * Supports direct tap/click on holds, on-screen GRAB / DYNO button, and Space / E
---  * Displays animated Timing Ring synced to Technique PerfectWindow for 50% stamina savings
+-- Strict-input climbing controller:
+--  * Classifies the required next hold(s) relative to the climber's perspective (LEFT / UP / RIGHT)
+--  * Displays exact floating 3D keycap prompt ([A / <-], [W / ^], [D / ->]) on the next hold
+--  * Strictly validates InputObject.KeyCode & mobile directional buttons — wrong inputs NEVER advance,
+--    play an error buzz, flash red, break combo, and trigger a small stamina penalty on the server
+--  * Keeps Reach grey-out, direct hold tap/click, and animated Technique Perfect Timing Ring intact
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local InputValidator = require(Shared:WaitForChild("InputValidator"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local localPlayer = Players.LocalPlayer
@@ -35,44 +38,106 @@ local playerCaps = {
 	enduranceRecovery = 4.15,
 }
 
-local climbState: { [string]: any } = { active = false }
-local snappedTarget: {
+type CandidateHold = {
 	holdId: string,
 	part: BasePart,
 	distance: number,
 	isDyno: boolean,
 	reachable: boolean,
-}? = nil
+	direction: InputValidator.Direction,
+	order: number,
+}
+
+local climbState: { [string]: any } = { active = false }
+local candidateByDir: { [InputValidator.Direction]: CandidateHold } = {}
+local primaryTarget: CandidateHold? = nil
+local climbCombo = 0
+local mistakeFlashUntil = 0
 
 local ringPhase = 1.0
 local selectionBox: SelectionBox? = nil
+local promptBillboard: BillboardGui? = nil
+local promptLabel: TextLabel? = nil
 local hookedHolds: { [Instance]: boolean } = {}
+
+local function playBuzz()
+	local s = Instance.new("Sound")
+	s.SoundId = "rbxasset://sounds/button.wav"
+	s.PlaybackSpeed = 0.55
+	s.Volume = 0.45
+	s.Parent = SoundService
+	s:Play()
+	task.delay(1.0, function()
+		if s.Parent then
+			s:Destroy()
+		end
+	end)
+end
 
 local function getTimingError(): number
 	return math.abs(ringPhase - SWEET_PHASE) * RING_CYCLE_SECONDS
 end
 
-local function grabHold(holdId: string)
+local function getRequiredText(): string
+	local parts: { string } = {}
+	for _, dir in ipairs({ "LEFT", "UP", "RIGHT", "DOWN" } :: { InputValidator.Direction }) do
+		if candidateByDir[dir] then
+			table.insert(parts, InputValidator.getDirectionPromptLabel(dir))
+		end
+	end
+	if #parts == 0 then
+		return "WAIT"
+	end
+	return table.concat(parts, " or ")
+end
+
+local function triggerMistake(customReason: string?)
 	if not climbState.active then
 		return
 	end
+	climbCombo = 0
+	mistakeFlashUntil = os.clock() + 0.48
+	playBuzz()
+
+	local expected = customReason or ("Need " .. getRequiredText())
+	UIController.flashClimbMistake(expected)
+	climbRequestEvent:FireServer("Mistake")
+end
+
+local function grabCandidate(cand: CandidateHold)
+	if not climbState.active then
+		return
+	end
+	if not cand.reachable then
+		playBuzz()
+		mistakeFlashUntil = os.clock() + 0.45
+		local statNeed = if cand.isDyno then "Jump" else "Reach"
+		UIController.flashClimbMistake(string.format("OUT OF RANGE (train %s)", statNeed))
+		return
+	end
 	climbRequestEvent:FireServer("GrabHold", {
-		holdId = holdId,
+		holdId = cand.holdId,
 		timingError = getTimingError(),
 	})
 end
 
-local function grabSnapped()
-	if not climbState.active or not snappedTarget then
+local function onDirectionalInput(pressedDir: string)
+	if not climbState.active then
 		return
 	end
-	grabHold(snappedTarget.holdId)
+	local status, matchedDir = InputValidator.validateDirectionToken(pressedDir, candidateByDir)
+	if status == "match" and matchedDir and candidateByDir[matchedDir] then
+		grabCandidate(candidateByDir[matchedDir])
+	else
+		triggerMistake("Wrong direction! Need " .. getRequiredText())
+	end
 end
 
 local function dropOff()
 	if not climbState.active then
 		return
 	end
+	climbCombo = 0
 	climbRequestEvent:FireServer("DropOff")
 end
 
@@ -135,7 +200,14 @@ local function hookHoldClickDetectors()
 								return
 							end
 							if climbState.active and climbState.mountainId == mId then
-								grabHold(hId)
+								-- Strictly require clicking a valid next-step candidate hold
+								for _, cand in pairs(candidateByDir) do
+									if cand.holdId == hId then
+										grabCandidate(cand)
+										return
+									end
+								end
+								triggerMistake("Wrong hold! Tap " .. getRequiredText())
 							elseif hId == "H_0" then
 								climbRequestEvent:FireServer("StartClimb", { mountainId = mId })
 							end
@@ -147,88 +219,75 @@ local function hookHoldClickDetectors()
 	end
 end
 
-local function getInputWallDirection(): Vector2
-	local dx = 0
-	local dy = 0
+local function ensurePromptBillboard()
+	if promptBillboard and promptBillboard.Parent then
+		return
+	end
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "ClimbKeyPrompt"
+	bb.Size = UDim2.new(0, 150, 0, 38)
+	bb.StudsOffset = Vector3.new(0, 2.3, 0)
+	bb.AlwaysOnTop = true
+	bb.Enabled = false
+	bb.Parent = Workspace
 
-	if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
-		dy += 1
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
-		dy -= 1
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then
-		dx -= 1
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then
-		dx += 1
-	end
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = Color3.fromRGB(16, 22, 32)
+	lbl.BackgroundTransparency = 0.12
+	lbl.TextColor3 = Color3.fromRGB(112, 248, 162)
+	lbl.FontFace = Font.fromEnum(Enum.Font.GothamBold)
+	lbl.TextSize = 15
+	lbl.TextStrokeTransparency = 0.35
+	lbl.Parent = bb
 
-	-- Mobile thumbstick / controller fallback from Humanoid.MoveDirection
-	if dx == 0 and dy == 0 then
-		local char = localPlayer.Character
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		local cam = Workspace.CurrentCamera
-		if hum and cam and hum.MoveDirection.Magnitude > 0.08 then
-			local move = hum.MoveDirection
-			local rightDot = move:Dot(cam.CFrame.RightVector)
-			local flatLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
-			local lookDot = if flatLook.Magnitude > 0.01 then move:Dot(flatLook.Unit) else 0
-			dx = rightDot
-			dy = lookDot
-		end
-	end
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 8)
+	c.Parent = lbl
 
-	local vec = Vector2.new(dx, dy)
-	if vec.Magnitude < 0.08 then
-		return Vector2.new(0, 1) -- Default upward snap for easy one-tap mobile climbing
-	end
-	return vec.Unit
+	local s = Instance.new("UIStroke")
+	s.Color = Color3.fromRGB(112, 248, 162)
+	s.Thickness = 2
+	s.Parent = lbl
+
+	promptBillboard = bb
+	promptLabel = lbl
 end
 
-local function updateTargetAndHoldColors()
+local function updateCandidatesAndColors()
+	table.clear(candidateByDir)
+	primaryTarget = nil
+
 	if not climbState.active then
-		snappedTarget = nil
 		if selectionBox then
 			selectionBox.Adornee = nil
+		end
+		if promptBillboard then
+			promptBillboard.Enabled = false
+			promptBillboard.Adornee = nil
 		end
 		return
 	end
 
-	local holdMap = getHoldMap(climbState.mountainId)
+	local holdMap, mainWall = getHoldMap(climbState.mountainId)
 	local currentHold = holdMap[climbState.currentHoldId]
 	if not currentHold then
-		snappedTarget = nil
 		return
 	end
 
 	local curPos = currentHold.Position
 	local curOrder = (currentHold:GetAttribute("HoldOrder") :: number?) or 0
-	local desiredDir = getInputWallDirection()
-	local cam = Workspace.CurrentCamera
-	local camRight = if cam then Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z) else Vector3.xAxis
-	if camRight.Magnitude > 0.01 then
-		camRight = camRight.Unit
-	else
-		camRight = Vector3.xAxis
-	end
-	local desiredWorld = camRight * desiredDir.X + Vector3.yAxis * desiredDir.Y
-	if desiredWorld.Magnitude > 0.01 then
-		desiredWorld = desiredWorld.Unit
-	else
-		desiredWorld = Vector3.yAxis
-	end
+	-- MainWall's front faces Basecamp; the climber faces into MainWall, so screen-right = -MainWall.RightVector
+	local climberRight = if mainWall then -mainWall.CFrame.RightVector else Vector3.xAxis
 
-	local bestReachable: any = nil
-	local bestReachScore = -1e9
-	local bestFallback: any = nil
-	local bestFallbackScore = -1e9
+	local nextOrderHolds: { CandidateHold } = {}
+	local fallbackAhead: CandidateHold? = nil
 
 	for holdId, part in pairs(holdMap) do
 		local baseColor = part:GetAttribute("BaseColor")
 		local isDyno = part:GetAttribute("IsDyno") == true
-		local delta3D = part.Position - curPos
-		local dist = delta3D.Magnitude
+		local delta = part.Position - curPos
+		local dist = delta.Magnitude
 		local maxDist = if isDyno then playerCaps.jump else playerCaps.reach
 		local isReachable = (dist <= maxDist + DISTANCE_EPSILON)
 
@@ -239,7 +298,6 @@ local function updateTargetAndHoldColors()
 			continue
 		end
 
-		-- Grey out holds beyond Reach (or Dyno holds beyond Jump)
 		if isReachable then
 			if typeof(baseColor) == "Color3" then
 				part.Color = baseColor
@@ -249,49 +307,80 @@ local function updateTargetAndHoldColors()
 		end
 
 		local order = (part:GetAttribute("HoldOrder") :: number?) or 0
-		if dist > 0.05 then
-			local dir3D = delta3D.Unit
-			local align = dir3D:Dot(desiredWorld)
-			local progressBonus = if order > curOrder then 0.25 else -0.35
-			local nearBonus = -dist * 0.08
-			local score = align * 2.0 + progressBonus + nearBonus
-
-			if dist <= 13.0 then
-				if isReachable then
-					if align > -0.15 and score > bestReachScore then
-						bestReachScore = score
-						bestReachable = {
-							holdId = holdId,
-							part = part,
-							distance = dist,
-							isDyno = isDyno,
-							reachable = true,
-						}
-					end
-				elseif align > 0.25 and score > bestFallbackScore then
-					bestFallbackScore = score
-					bestFallback = {
-						holdId = holdId,
-						part = part,
-						distance = dist,
-						isDyno = isDyno,
-						reachable = false,
-					}
-				end
+		if order > curOrder and dist <= 13.0 then
+			local dir = InputValidator.classifyClimbOffset(delta:Dot(climberRight), delta.Y)
+			local cand: CandidateHold = {
+				holdId = holdId,
+				part = part,
+				distance = dist,
+				isDyno = isDyno,
+				reachable = isReachable,
+				direction = dir,
+				order = order,
+			}
+			if order == curOrder + 1 then
+				table.insert(nextOrderHolds, cand)
+			elseif not fallbackAhead or order < fallbackAhead.order or (order == fallbackAhead.order and dist < fallbackAhead.distance) then
+				fallbackAhead = cand
 			end
 		end
 	end
 
-	snappedTarget = bestReachable or bestFallback
+	if #nextOrderHolds == 0 and fallbackAhead then
+		table.insert(nextOrderHolds, fallbackAhead)
+	end
 
+	for _, cand in ipairs(nextOrderHolds) do
+		local existing = candidateByDir[cand.direction]
+		-- Prefer non-alternate main-line hold or reachable hold if two share the same direction
+		if not existing or (cand.reachable and not existing.reachable) or (cand.distance < existing.distance and cand.reachable == existing.reachable) then
+			candidateByDir[cand.direction] = cand
+		end
+	end
+
+	-- Pick primary displayed target (prefer reachable main-line)
+	for _, dir in ipairs({ "UP", "LEFT", "RIGHT", "DOWN" } :: { InputValidator.Direction }) do
+		local cand = candidateByDir[dir]
+		if cand and (not primaryTarget or (cand.reachable and not primaryTarget.reachable)) then
+			primaryTarget = cand
+		end
+	end
+
+	local flashingRed = os.clock() < mistakeFlashUntil
 	if selectionBox then
-		if snappedTarget then
-			selectionBox.Adornee = snappedTarget.part
-			selectionBox.Color3 = if snappedTarget.reachable
-				then (if snappedTarget.isDyno then Color3.fromRGB(255, 168, 52) else Color3.fromRGB(98, 248, 152))
+		if primaryTarget then
+			selectionBox.Adornee = primaryTarget.part
+			selectionBox.Color3 = if flashingRed
+				then Color3.fromRGB(248, 68, 68)
+				elseif primaryTarget.reachable then (if primaryTarget.isDyno then Color3.fromRGB(255, 168, 52) else Color3.fromRGB(98, 248, 152))
 				else Color3.fromRGB(160, 164, 172)
 		else
 			selectionBox.Adornee = nil
+		end
+	end
+
+	ensurePromptBillboard()
+	if promptBillboard and promptLabel then
+		if primaryTarget then
+			promptBillboard.Adornee = primaryTarget.part
+			promptBillboard.Enabled = true
+			local txt = InputValidator.getDirectionPromptLabel(primaryTarget.direction)
+			if primaryTarget.isDyno then
+				txt = "DYNO " .. txt
+			end
+			promptLabel.Text = if flashingRed then ("✗ " .. txt) else txt
+			local accent = if flashingRed
+				then Color3.fromRGB(248, 72, 72)
+				elseif primaryTarget.isDyno then Color3.fromRGB(255, 178, 58)
+				else Color3.fromRGB(112, 248, 162)
+			promptLabel.TextColor3 = accent
+			local stroke = promptLabel:FindFirstChildOfClass("UIStroke")
+			if stroke then
+				stroke.Color = accent
+			end
+		else
+			promptBillboard.Enabled = false
+			promptBillboard.Adornee = nil
 		end
 	end
 end
@@ -314,37 +403,64 @@ function ClimbController.init(uiController: any)
 	box.Parent = Workspace
 	selectionBox = box
 
-	UIController.setClimbCallbacks(grabSnapped, dropOff)
+	UIController.setClimbCallbacks(onDirectionalInput, dropOff)
 
 	climbStateEvent.OnClientEvent:Connect(function(state: { [string]: any })
 		local wasActive = climbState.active == true
 		climbState = state
+
+		if state.moved then
+			climbCombo += 1
+		elseif state.mistake or state.slipped then
+			climbCombo = 0
+		end
 
 		if state.wasPerfect then
 			UIController.showToast("PERFECT MOVE!", "50% less stamina used.", "success")
 		end
 
 		if not state.active and wasActive then
-			snappedTarget = nil
+			climbCombo = 0
+			table.clear(candidateByDir)
+			primaryTarget = nil
 			if selectionBox then
 				selectionBox.Adornee = nil
 			end
+			if promptBillboard then
+				promptBillboard.Enabled = false
+				promptBillboard.Adornee = nil
+			end
 			restoreAllHoldColors()
-			UIController.updateClimbHUD(state, nil)
+			UIController.updateClimbHUD(state, nil, {})
 			UIController.updateTimingRing(false, ringPhase, 0.15, false)
 		elseif state.active then
 			hookHoldClickDetectors()
 		end
 	end)
 
-	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if gameProcessed or not climbState.active then
+	UserInputService.InputBegan:Connect(function(input: InputObject)
+		if not climbState.active then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.E then
-			grabSnapped()
-		elseif input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Q then
+		if UserInputService:GetFocusedTextBox() ~= nil then
+			return
+		end
+		if input.UserInputType ~= Enum.UserInputType.Keyboard then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Backspace then
 			dropOff()
+			return
+		end
+
+		-- Strict key validation: wrong keys (including Space, E, wrong arrows) trigger a Mistake!
+		local result, matchedDir = InputValidator.validateMultiDirectionKey(input.KeyCode.Name, candidateByDir)
+		if result == "ignore" then
+			return
+		elseif result == "match" and matchedDir and candidateByDir[matchedDir] then
+			grabCandidate(candidateByDir[matchedDir])
+		else
+			triggerMistake("Wrong key! Press " .. getRequiredText())
 		end
 	end)
 
@@ -363,10 +479,10 @@ function ClimbController.init(uiController: any)
 		if ringPhase < 0 then
 			ringPhase += 1.0
 		end
-		updateTargetAndHoldColors()
-		UIController.updateClimbHUD(climbState, snappedTarget)
+		updateCandidatesAndColors()
+		UIController.updateClimbHUD(climbState, primaryTarget, candidateByDir)
 		local perfectRatio = math.clamp(playerCaps.perfectWindow / RING_CYCLE_SECONDS, 0.12, 0.45)
-		local isDyno = snappedTarget ~= nil and snappedTarget.isDyno
+		local isDyno = primaryTarget ~= nil and primaryTarget.isDyno
 		UIController.updateTimingRing(true, ringPhase, perfectRatio, isDyno)
 	end)
 end

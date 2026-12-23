@@ -22,11 +22,15 @@ Playable **Lean Launch MVP** of **CRUX: Climbing Gym & Mountains**, built with [
   - **Technique** (`Slab Route`): `MoveCost = max(3.0, 6 * (1 - 0.012 * L))`, `PerfectWindow = 0.15 + 0.005 * L` s (50% stamina cost on Perfect timing)
   - **Endurance** (`Traverse Wall`): `4 + 0.15 * L` stamina/sec recovery on rest ledges
   - **XP Curve:** `XP(L -> L+1) = floor(50 * 1.10^(L-1))` (geometric cumulative milestones: L10 = `679`, L20 = `2,558`, L30 = `7,432`, L40 = `20,072`)
-- **Climbing Mechanics:** Server-authoritative hold-to-hold climbing (`ClimbService` + `ClimbController`) with directional auto-snap, Reach grey-out coloring, direct tap/click hold grabbing, mobile **GRAB / DYNO** button, `Space`/`E` shortcut, animated Timing Ring, rest-ledge recovery, safe slip back to previous rest ledge (or base crash pad), and first-clear/repeat rewards.
-- **Gym (`GymService` + `GymMinigameController`):**
-  - Ticket pricing: `10 min = 100 + 6 * CR`, `30 min = 2.5×`, `60 min = 4×` (first 3 sessions free via **Welcome Pass**).
-  - Timer only counts down while inside the Gym building.
-  - 5 interactive 45-second minigames (`45 XP * performance 0.6–1.5`) with server-side duration and score validation.
+- **Climbing Mechanics (Strict Input):** Server-authoritative hold-to-hold climbing (`ClimbService` + `ClimbController` + `InputValidator`) with floating 3D keycap prompts (`[A / ←]`, `[W / ↑]`, `[D / →]`), strict `KeyCode` & mobile directional button validation (wrong keys buzz, flash red, reset combo, and cost stamina without advancing), Reach grey-out coloring, direct hold tap/click, animated Timing Ring, rest-ledge recovery, safe slips, and first-clear/repeat rewards.
+- **Gym (`GymService` + `GymMinigameController`) — Dual-Stat Training (100% Primary + 50% Secondary XP):**
+  - Ticket pricing: `10 min = 100 + 6 * CR`, `30 min = 2.5×`, `60 min = 4×` (first 3 sessions free via **Welcome Pass**). Timer only counts down inside the Gym.
+  - **5 Distinct 45-Second Minigames** (scaled by performance `0.6–1.5`):
+    - **Slab Route (`+Technique` & `+Endurance`):** Project Sekai-style 4-lane rhythm highway (`D/F/J/K` or Arrows + 4 mobile tap zones).
+    - **Campus Board (`+Reach` & `+Grip`):** osu!-style numbered approach-circle aim & timing targets (`300 / 100 / Miss`).
+    - **Dyno Pads (`+Jump` & `+Reach`):** Vertical precision charge & launch power bar with a moving green sweet spot.
+    - **Hangboard (`+Grip` & `+Technique`):** Vertical grip-tension balance bar, heat/pump meter, and `SHAKE OUT / CHALK UP` release windows.
+    - **Traverse Wall (`+Endurance` & `+Jump`):** Strict directional arrow combo sequences (`Sprint`) + hands-off `Breathe / Hold Still` recovery phases.
 - **AFK Yard (`YardService`):** Free outdoor training for 1 stat at a time (`5 XP/min + 2 coins/min`), capped at `90 min/day` (resets `00:00 UTC`), with a **Rest Set** check-in every 4 minutes (pauses credit instead of kicking).
 - **Gear Shop (`Gear.luau` + `EconomyService`):** 5 generic slots (`Chalk Bag`, `Climbing Shoes`, `Harness`, `Dyno Boots`, `Reach Gloves`) × 4 tiers (`+2 / +4 / +6 / +8` effective levels at `1,500 / 6,000 / 20,000 / 60,000` coins).
 - **Persistence (`DataService`):** Saves stats, XP, coins, first-clear flags, owned gear, Welcome Pass count, remaining gym ticket time, and daily Yard timer via `DataStoreService` with an automatic Studio/offline in-memory fallback.

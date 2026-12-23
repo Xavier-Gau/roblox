@@ -13,10 +13,20 @@ local GymTiers = {}
 GymTiers.FREE_WELCOME_SESSIONS = 3
 GymTiers.ROUND_DURATION = 45
 GymTiers.BASE_ROUND_XP = 45
+GymTiers.SECONDARY_XP_RATIO = 0.5
 GymTiers.MIN_PERFORMANCE = 0.6
 GymTiers.MAX_PERFORMANCE = 1.5
 GymTiers.MIN_SERVER_ROUND_SECONDS = 42.0
 GymTiers.MAX_SERVER_ROUND_SECONDS = 65.0
+
+-- Dual-attribute pairing for every Gym station (Primary 100% + Secondary 50%)
+GymTiers.STATION_SECONDARY_STAT = {
+	Reach = "Grip",         -- Campus Board (osu!)
+	Jump = "Reach",         -- Dyno Pads (Charge & Launch)
+	Grip = "Technique",     -- Hangboard (Tension Balance)
+	Technique = "Endurance", -- Slab Route (Project Sekai)
+	Endurance = "Jump",     -- Traverse Wall (Combo & Pacing)
+} :: { [string]: string }
 
 -- AFK Yard rules (kept alongside training constants for easy balancing)
 GymTiers.YARD_XP_PER_MINUTE = 5
@@ -84,13 +94,29 @@ function GymTiers.getEffectivePrice(durationMinutes: number, climberRating: numb
 	return formulaPrice, false
 end
 
--- Maps normalized minigame score [0..1] to performance multiplier [0.6..1.5]
--- and round XP = round(45 * performance) => 27 to 68 XP per 45s round.
-function GymTiers.calculateRoundXP(normalizedScore: number): (number, number)
+function GymTiers.getSecondaryStat(primaryStat: string): string?
+	return GymTiers.STATION_SECONDARY_STAT[primaryStat]
+end
+
+-- Maps normalized minigame score [0..1] to performance multiplier [0.6..1.5]:
+-- Primary XP   = round(45 * performance)       => 27 to 68 XP per 45s round (100%)
+-- Secondary XP = round(45 * 0.5 * performance) => 14 to 34 XP per 45s round (50% bonus)
+function GymTiers.calculateRoundXP(normalizedScore: number): (number, number, number)
 	local clampedScore = math.clamp(normalizedScore, 0, 1)
 	local performance = GymTiers.MIN_PERFORMANCE + (GymTiers.MAX_PERFORMANCE - GymTiers.MIN_PERFORMANCE) * clampedScore
-	local xp = math.floor(GymTiers.BASE_ROUND_XP * performance + 0.5)
-	return xp, performance
+	local primaryXP = math.floor(GymTiers.BASE_ROUND_XP * performance + 0.5)
+	local secondaryXP = math.floor(GymTiers.BASE_ROUND_XP * GymTiers.SECONDARY_XP_RATIO * performance + 0.5)
+	return primaryXP, performance, secondaryXP
+end
+
+function GymTiers.calculateDualRoundXP(normalizedScore: number)
+	local primaryXP, performance, secondaryXP = GymTiers.calculateRoundXP(normalizedScore)
+	return {
+		primaryXP = primaryXP,
+		secondaryXP = secondaryXP,
+		totalXP = primaryXP + secondaryXP,
+		performance = performance,
+	}
 end
 
 return GymTiers

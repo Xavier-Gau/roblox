@@ -19,11 +19,11 @@ type ActiveRound = {
 
 local MAX_STATION_DISTANCE = 28
 local STATION_TARGET_SCORES = {
-	Reach = 28,
-	Jump = 12,
-	Grip = 36,
-	Technique = 18,
-	Endurance = 30,
+	Reach = 34,     -- Campus Board (osu! Approach Circles)
+	Jump = 13,      -- Dyno Pads (Precision Charge & Launch)
+	Grip = 36,      -- Hangboard (Tension Zone Balance)
+	Technique = 48, -- Slab Route (Project Sekai 4-Lane Rhythm)
+	Endurance = 32, -- Traverse Wall (Strict Directional Combo & Pacing)
 }
 
 local GymService = {}
@@ -228,9 +228,12 @@ local function handleStartRound(player: Player, statId: any)
 
 	mountPlayerOnStation(player, station)
 
+	local def = Stats.DEFINITIONS[typedStat]
+	local secondaryStat = def.secondaryStat
 	gymRoundEvent:FireClient(player, "Started", {
 		roundId = roundId,
 		statId = typedStat,
+		secondaryStatId = secondaryStat,
 		stationName = station.name,
 		duration = GymTiers.ROUND_DURATION,
 		targetScore = STATION_TARGET_SCORES[typedStat] or 20,
@@ -265,20 +268,34 @@ local function handleFinishRound(player: Player, payload: any)
 
 	local target = STATION_TARGET_SCORES[statId] or 20
 	local normalized = math.clamp(rawScore / target, 0, 1)
-	local xpAwarded, performance = GymTiers.calculateRoundXP(normalized)
+	local primaryXP, performance, secondaryXP = GymTiers.calculateRoundXP(normalized)
 
 	local def = Stats.DEFINITIONS[statId]
+	local secondaryStat = def.secondaryStat
+	local secDef = Stats.DEFINITIONS[secondaryStat]
+
 	DataService.sendToast(
 		player,
 		def.stationName .. " Complete!",
-		string.format("+%d %s XP (%.2fx performance)", xpAwarded, def.displayName, performance),
+		string.format(
+			"+%d %s XP & +%d %s XP (%.2fx perf)",
+			primaryXP,
+			def.displayName,
+			secondaryXP,
+			secDef.displayName,
+			performance
+		),
 		"success"
 	)
-	StatService.addXP(player, statId, xpAwarded)
+	StatService.addXP(player, statId, primaryXP)
+	StatService.addXP(player, secondaryStat, secondaryXP)
 	gymRoundEvent:FireClient(player, "Ended", {
 		accepted = true,
 		statId = statId,
-		xpAwarded = xpAwarded,
+		secondaryStatId = secondaryStat,
+		stationName = def.stationName,
+		xpAwarded = primaryXP,
+		secondaryXpAwarded = secondaryXP,
 		performance = performance,
 	})
 end

@@ -35,15 +35,18 @@ local toastContainer: Frame
 
 -- Climbing UI
 local climbHUD: Frame
+local stamCardStroke: UIStroke
 local staminaFill: Frame
 local staminaText: TextLabel
 local climbHeaderLabel: TextLabel
 local targetInfoLabel: TextLabel
-local grabButton: TextButton
+local dirButtons: { [string]: TextButton } = {}
 local dropButton: TextButton
 local timingRingFrame: Frame
 local timingMovingRing: Frame
 local timingSweetRing: Frame
+local mistakeFlashUntil = 0
+local mistakeFlashText = ""
 
 -- Persistent Yard status bar
 local yardBar: Frame
@@ -60,7 +63,7 @@ local yardModalSummary: TextLabel
 local currentSnapshot: { [string]: any }? = nil
 local activeRouteCardId: string? = nil
 
-local onGrabPressed: (() -> ())? = nil
+local onDirGrabPressed: ((string) -> ())? = nil
 local onDropPressed: (() -> ())? = nil
 
 local function formatMMSS(totalSec: number): string
@@ -410,7 +413,11 @@ local function buildClimbHUD()
 	stamCard.BorderSizePixel = 0
 	stamCard.Parent = climbHUD
 	makeCorner(stamCard, 12)
-	makeStroke(stamCard, Color3.fromRGB(84, 108, 140), 1.5)
+	local scStroke = Instance.new("UIStroke")
+	scStroke.Color = Color3.fromRGB(84, 108, 140)
+	scStroke.Thickness = 2
+	scStroke.Parent = stamCard
+	stamCardStroke = scStroke
 
 	climbHeaderLabel = makeText(stamCard, "Climbing Pebble Hill  •  Hold 0/10", UDim2.new(1, -24, 0, 20), UDim2.new(0, 12, 0, 6), Color3.fromRGB(255, 222, 120), true, 13)
 
@@ -430,19 +437,36 @@ local function buildClimbHUD()
 	makeCorner(staminaFill, 8)
 
 	staminaText = makeText(barBg, "105 / 105", UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), Color3.fromRGB(255, 255, 255), true, 12, Enum.TextXAlignment.Center)
-	targetInfoLabel = makeText(stamCard, "Move direction to snap hold • Tap/Space to Grab", UDim2.new(1, -24, 0, 18), UDim2.new(0, 12, 0, 56), Color3.fromRGB(190, 214, 238), false, 12)
+	targetInfoLabel = makeText(stamCard, "Press the exact key shown (A / W / D or Arrows)", UDim2.new(1, -24, 0, 18), UDim2.new(0, 12, 0, 56), Color3.fromRGB(190, 214, 238), false, 12)
 
-	-- Mobile-friendly right-side action buttons
-	grabButton = makeButton(climbHUD, "GRAB", UDim2.new(0, 128, 0, 64), UDim2.new(1, -148, 1, -108), Color3.fromRGB(48, 178, 98))
-	grabButton.TextSize = 18
-	makeStroke(grabButton, Color3.fromRGB(180, 255, 200), 2)
-	grabButton.MouseButton1Click:Connect(function()
-		if onGrabPressed then
-			onGrabPressed()
-		end
-	end)
+	-- Strict directional mobile touch buttons (LEFT [A], UP [W], RIGHT [D])
+	local padSpecs = {
+		{ dir = "LEFT", label = "◀ LEFT [A]", x = -226, y = -96 },
+		{ dir = "UP", label = "▲ UP [W]", x = -150, y = -156 },
+		{ dir = "RIGHT", label = "RIGHT [D] ▶", x = -74, y = -96 },
+	}
+	for _, spec in ipairs(padSpecs) do
+		local btn = makeButton(
+			climbHUD,
+			spec.label,
+			UDim2.new(0, 108, 0, 54),
+			UDim2.new(1, spec.x, 1, spec.y),
+			Color3.fromRGB(48, 60, 78)
+		)
+		btn.AnchorPoint = Vector2.new(0.5, 0)
+		btn.TextSize = 13
+		makeStroke(btn, Color3.fromRGB(120, 142, 174), 1.5)
+		local d = spec.dir
+		btn.MouseButton1Click:Connect(function()
+			if onDirGrabPressed then
+				onDirGrabPressed(d)
+			end
+		end)
+		dirButtons[d] = btn
+	end
 
-	dropButton = makeButton(climbHUD, "Drop Off", UDim2.new(0, 128, 0, 34), UDim2.new(1, -148, 1, -152), Color3.fromRGB(122, 54, 54))
+	dropButton = makeButton(climbHUD, "Drop Off [Bksp]", UDim2.new(0, 128, 0, 32), UDim2.new(1, -148, 1, -206), Color3.fromRGB(122, 54, 54))
+	dropButton.TextSize = 12
 	dropButton.MouseButton1Click:Connect(function()
 		if onDropPressed then
 			onDropPressed()
@@ -624,8 +648,8 @@ function UIController.init()
 	buildClimbHUD()
 end
 
-function UIController.setClimbCallbacks(grabFn: () -> (), dropFn: () -> ())
-	onGrabPressed = grabFn
+function UIController.setClimbCallbacks(dirGrabFn: (string) -> (), dropFn: () -> ())
+	onDirGrabPressed = dirGrabFn
 	onDropPressed = dropFn
 end
 
@@ -758,8 +782,8 @@ function UIController.updateState(snapshot: { [string]: any })
 
 	-- Ticket Desk modal prices
 	ticketHeaderSub.Text = if welcomeLeft > 0
-		then string.format("CR %d • First 3 Gym sessions FREE (%d left). Timer runs ONLY inside Gym.", cr, welcomeLeft)
-		else string.format("CR %d • Formula: 10m = 100+6×CR | 30m = 2.5× | 60m = 4×", cr)
+		then string.format("CR %d • Every station trains 2 stats (100%% + 50%% XP)! %d free Welcome Passes left.", cr, welcomeLeft)
+		else string.format("CR %d • 2 stats/station (100%% + 50%% XP) • 10m=100+6×CR | 30m=2.5× | 60m=4×", cr)
 
 	for _, tier in ipairs(GymTiers.TIERS) do
 		local entry = ticketButtons[tier.durationMinutes]
@@ -811,7 +835,12 @@ function UIController.updateState(snapshot: { [string]: any })
 	updatePhysicalWorldSigns(snapshot)
 end
 
-function UIController.updateClimbHUD(state: { [string]: any }, targetInfo: { [string]: any }?)
+function UIController.flashClimbMistake(expectedText: string)
+	mistakeFlashUntil = os.clock() + 0.48
+	mistakeFlashText = expectedText
+end
+
+function UIController.updateClimbHUD(state: { [string]: any }, targetInfo: { [string]: any }?, candidateByDir: { [string]: any }?)
 	if not state or not state.active then
 		climbHUD.Visible = false
 		timingRingFrame.Visible = false
@@ -843,21 +872,39 @@ function UIController.updateClimbHUD(state: { [string]: any }, targetInfo: { [st
 	end
 	staminaText.Text = string.format("%d / %d", math.floor(stam + 0.5), math.floor(maxStam + 0.5))
 
-	if targetInfo and targetInfo.holdId then
-		local dist = targetInfo.distance or 0
-		if targetInfo.isDyno then
-			grabButton.Text = if targetInfo.reachable then "DYNO!" else "TOO FAR"
-			grabButton.BackgroundColor3 = if targetInfo.reachable then Color3.fromRGB(238, 138, 42) else Color3.fromRGB(82, 86, 94)
-			targetInfoLabel.Text = string.format("DYNO gap: %.2f studs (%s)", dist, if targetInfo.reachable then "In Jump range" else "Out of Jump range")
+	local flashingRed = os.clock() < mistakeFlashUntil
+	stamCardStroke.Color = if flashingRed then Color3.fromRGB(248, 68, 68) else Color3.fromRGB(84, 108, 140)
+
+	local dirMap = candidateByDir or {}
+	for dir, btn in pairs(dirButtons) do
+		local cand = dirMap[dir]
+		if cand then
+			if cand.reachable then
+				btn.BackgroundColor3 = if cand.isDyno then Color3.fromRGB(238, 138, 42) else Color3.fromRGB(48, 178, 98)
+			else
+				btn.BackgroundColor3 = Color3.fromRGB(98, 92, 84)
+			end
 		else
-			grabButton.Text = if targetInfo.reachable then "GRAB" else "OUT OF REACH"
-			grabButton.BackgroundColor3 = if targetInfo.reachable then Color3.fromRGB(48, 178, 98) else Color3.fromRGB(82, 86, 94)
-			targetInfoLabel.Text = string.format("Next hold: %.2f studs (%s)", dist, if targetInfo.reachable then "Tap/Space to grab" else "Greyed out — train Reach")
+			btn.BackgroundColor3 = if flashingRed then Color3.fromRGB(118, 42, 42) else Color3.fromRGB(44, 52, 66)
+		end
+	end
+
+	if flashingRed then
+		targetInfoLabel.Text = "✗ " .. mistakeFlashText .. " (-2 stamina)"
+		targetInfoLabel.TextColor3 = Color3.fromRGB(255, 118, 118)
+	elseif targetInfo and targetInfo.holdId then
+		local dist = targetInfo.distance or 0
+		local dir = targetInfo.direction or "UP"
+		local keyHint = if dir == "LEFT" then "[A / ←]" elseif dir == "RIGHT" then "[D / →]" else "[W / ↑]"
+		targetInfoLabel.TextColor3 = Color3.fromRGB(190, 214, 238)
+		if targetInfo.isDyno then
+			targetInfoLabel.Text = string.format("DYNO %s %.2f studs (%s)", keyHint, dist, if targetInfo.reachable then "In Jump range" else "Out of Jump range")
+		else
+			targetInfoLabel.Text = string.format("Press %s • %.2f studs (%s)", keyHint, dist, if targetInfo.reachable then "Match key!" else "Out of Reach")
 		end
 	else
-		grabButton.Text = "GRAB"
-		grabButton.BackgroundColor3 = Color3.fromRGB(72, 84, 102)
-		targetInfoLabel.Text = "Move direction to snap to a reachable hold"
+		targetInfoLabel.TextColor3 = Color3.fromRGB(190, 214, 238)
+		targetInfoLabel.Text = "Match the exact key prompt on the next hold"
 	end
 end
 
